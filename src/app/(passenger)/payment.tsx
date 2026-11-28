@@ -3,13 +3,14 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AdvancePaymentPolicyCard } from '@/components/AdvancePaymentPolicyCard';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { slotLabel } from '@/components/SchedulePicker';
 import { useAuth } from '@/hooks/useAuth';
 import { useDevFlags } from '@/hooks/useSupabase';
-import { getAdminGcashQr } from '@/services/app-settings.service';
+import { getAdminGcashQr, getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { createBooking, friendlyError, isAdvanceDate } from '@/services/booking.service';
 import {
   attachDownpaymentProof, confirmSandboxCheckout, createDownpayment, getDownpaymentByBooking,
@@ -23,6 +24,7 @@ import { supabase } from '@/services/supabase';
 import { createPassengerDetail } from '@/services/passenger-detail.service';
 import { createPayment } from '@/services/payment.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY, depositAmount } from '@/utils/advance-policy';
 
 type PaymentMethod = 'cash' | 'gcash';
 
@@ -93,6 +95,9 @@ export default function PaymentScreen() {
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 103: deposit % and refund cutoff come from app_settings, not a constant.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
   // 096: while Developer Options → Manual payments is OFF the downpayment
   // goes through the gateway's hosted page and confirms itself; ON keeps
   // today's receipt upload + admin review. Unrun 096 reads as manual.
@@ -103,6 +108,20 @@ export default function PaymentScreen() {
   const clientRef = useRef(
     `pay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   );
+
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Display-only quotes. createBooking recomputes the real fare and passenger
   // count server-side, so editing these URL params can no longer change what
@@ -139,12 +158,10 @@ export default function PaymentScreen() {
   // from bangkeros until the admin clears it. Same-day = pay onboard.
   const isAdvance = isAdvanceDate(params.scheduledDate);
   const isEscrow = isAdvance;
-  const downAmount = isPackage
-    ? Math.round(parseInt(params.downAmount ?? '0', 10) || 0)
-    : Math.round(fare / 2);
-  const onboardRemainder = isPackage
-    ? parseInt(params.remainder ?? params.fare ?? '0', 10) || 0
-    : Math.max(0, fare - downAmount);
+  // 103: the deposit is round(fare × policy pct) everywhere; the server
+  // normalises the stored amount with the same rule.
+  const downAmount = depositAmount(fare, policy.depositPct);
+  const onboardRemainder = Math.max(0, fare - downAmount);
   const existingBookingId =
     typeof params.bookingId === 'string' && params.bookingId.length > 0 ? params.bookingId : null;
   const [qrUrl, setQrUrl] = useState<string | null>(null);
@@ -360,8 +377,8 @@ export default function PaymentScreen() {
 
       // The server-recomputed fare is the only amount this screen records.
       const actualFare = totalPrice;
-      const actualDownAmount = Math.round(totalPrice / 2);
-      const actualRemainder = totalPrice - actualDownAmount;
+      const actualDownAmount = depositAmount(totalPrice, policy.depositPct);
+      const actualRemainder = Math.max(0, totalPrice - actualDownAmount);
 
       // Companions ride under this booking. A failed insert must never block
       // the confirmation screen — the booking itself already exists — but it
@@ -585,7 +602,9 @@ export default function PaymentScreen() {
           {isEscrow ? (
             <View>
               <Text style={[styles.sectionLabel, styles.mtLg]}>
-              {manualRail ? 'GCASH DOWNPAYMENT (50%)' : 'DOWNPAYMENT'}
+              {manualRail
+                ? `GCASH DOWNPAYMENT (${Math.round(policy.depositPct * 100)}%)`
+                : 'DOWNPAYMENT'}
               </Text>
               <View style={styles.escrowCard}>
                 <View style={styles.escrowAmountRow}>
@@ -598,6 +617,11 @@ export default function PaymentScreen() {
                   <Text style={styles.escrowRemainder}>₱{onboardRemainder}</Text>
                 </View>
               </View>
+
+              <AdvancePaymentPolicyCard
+                depositPct={policy.depositPct}
+                cutoffHours={policy.cutoffHours}
+              />
 
               {!manualRail ? (
                 <Text style={styles.escrowHint}>
@@ -647,7 +671,7 @@ export default function PaymentScreen() {
 
                   <Text style={styles.escrowHint}>
                     {isAdvance
-                      ? 'We review your payment first — your sailing is confirmed and offered to bangkeros only after that. This downpayment is held in escrow until your trip.'
+                      ? `We review your payment first — your sailing is confirmed and offered to bangkeros only after that. The deposit is refundable until ${policy.cutoffHours} hours before sailing; inside that window it is forfeited.`
                       : 'We confirm your payment on our side. Booking goes ahead either way — this downpayment is held in escrow until your trip.'}
                   </Text>
                 </>
@@ -661,6 +685,22 @@ export default function PaymentScreen() {
                   </Text>
                 </Pressable>
               )}
+
+              <Pressable
+                onPress={() => setPolicyAccepted((v) => !v)}
+                disabled={busy}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: policyAccepted }}
+                style={styles.ackRow}
+              >
+                <View style={[styles.checkbox, policyAccepted && styles.checkboxOn]}>
+                  {policyAccepted && <Text style={styles.checkboxTick}>✓</Text>}
+                </View>
+                <Text style={styles.ackText}>
+                  I understand the advance booking policy — the deposit is refundable only
+                  until the cutoff.
+                </Text>
+              </Pressable>
             </View>
           ) : (
             <View>
@@ -723,12 +763,14 @@ export default function PaymentScreen() {
                 proofUploading ||
                 profileLoading ||
                 !profile ||
+                (isEscrow && !policyAccepted) ||
                 (isEscrow && manualRail && !proofUri)
               }
             />
             {isEscrow && !manualRail && (
               <Text style={styles.paySubline}>
-                50% of your fare · held for your bangkero until the trip
+                {Math.round(policy.depositPct * 100)}% of your fare · refundable until{' '}
+                {policy.cutoffHours}h before sailing
               </Text>
             )}
           </View>
@@ -930,6 +972,31 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     marginTop: spacing.sm,
+  },
+
+  ackRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+    paddingVertical: spacing.xs,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: radii.sm,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { borderColor: colors.primary, backgroundColor: colors.primaryTint },
+  checkboxTick: { color: colors.primary, fontSize: 13, fontWeight: '800' },
+  ackText: {
+    flex: 1,
+    ...typography.caption,
+    color: colors.textSecondary,
+    lineHeight: 18,
   },
 
   errorBanner: {

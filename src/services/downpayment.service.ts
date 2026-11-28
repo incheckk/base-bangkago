@@ -35,6 +35,9 @@ function mapRow(row: any): DownpaymentDoc {
     commissionAmount: row.commission_amount == null ? null : Number(row.commission_amount),
     payoutStatus: row.payout_status ?? null,
     payoutError: row.payout_error ?? null,
+    refundDue: row.refund_due == null ? null : Number(row.refund_due),
+    forfeitedAt: row.forfeited_at ?? null,
+    forfeitReason: row.forfeit_reason ?? null,
   };
 }
 

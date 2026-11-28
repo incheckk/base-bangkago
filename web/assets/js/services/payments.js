@@ -70,7 +70,11 @@
       payoutRef: row.gateway_payout_ref ?? row.payout_ref ?? null,
       payoutError: row.payout_error ?? null,
       // 097: why a receipt was refused (the booking stays payable).
-      rejectReason: row.reject_reason ?? null
+      rejectReason: row.reject_reason ?? null,
+      // 103: advance-booking refund/forfeiture ledger.
+      refundDue: row.refund_due == null ? null : Number(row.refund_due),
+      forfeitedAt: row.forfeited_at ?? null,
+      forfeitReason: row.forfeit_reason ?? null
     };
   }
 

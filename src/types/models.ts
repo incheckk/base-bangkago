@@ -264,6 +264,12 @@ export interface DownpaymentDoc {
   commissionAmount: number | null;
   payoutStatus: 'queued' | 'processing' | 'paid' | 'failed' | null;
   payoutError: string | null;
+  // ---- 103: advance-booking refund/forfeiture ledger. ----
+  /** Amount owed back to the passenger when the target is cancelled. */
+  refundDue: number | null;
+  /** Set when the deposit was forfeited (inside cutoff or no-show). */
+  forfeitedAt: string | null;
+  forfeitReason: string | null;
 }
 
 export interface ParcelDoc {

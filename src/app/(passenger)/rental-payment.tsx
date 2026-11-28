@@ -2,19 +2,23 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AdvancePaymentPolicyCard } from '@/components/AdvancePaymentPolicyCard';
 import { type Companion } from '@/components/CompanionForm';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
-import { getAdminGcashQr } from '@/services/app-settings.service';
+import { getAdminGcashQr, getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { friendlyError } from '@/services/booking.service';
 import { pickImage } from '@/services/documents.service';
 import { createDownpayment, uploadDownpaymentProof } from '@/services/downpayment.service';
 import { createPassengerDetail } from '@/services/passenger-detail.service';
 import { createRental, tierStandardPrice } from '@/services/rental.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import {
+  DEFAULT_ADVANCE_POLICY, depositAmount, remainderAmount,
+} from '@/utils/advance-policy';
 
 /**
  * Step 2 of the rental: 50% GCash escrow (Phase 4C). The request waits in
@@ -50,8 +54,11 @@ export default function RentalPaymentScreen() {
   const rate = Number(params.rate) || tierStandardPrice(Number(params.capacity) || 0);
   const date = params.date ?? '';
   const total = rate;
-  const down = Math.round(total * 0.5);
-  const remainder = total - down;
+  // 103: policy-driven deposit; the server normalises the stored amount.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const down = depositAmount(total, policy.depositPct);
+  const remainder = remainderAmount(total, policy.depositPct);
 
   const companions: Companion[] = (() => {
     try {
@@ -82,6 +89,13 @@ export default function RentalPaymentScreen() {
       })
       .finally(() => {
         if (alive) setQrLoaded(true);
+      });
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
       });
     return () => {
       alive = false;
@@ -220,7 +234,9 @@ export default function RentalPaymentScreen() {
           <View style={styles.sumDivider} />
           <View style={styles.sumRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.sumLabelStrong}>GCash downpayment (50%)</Text>
+              <Text style={styles.sumLabelStrong}>
+                GCash downpayment ({Math.round(policy.depositPct * 100)}%)
+              </Text>
               <Text style={styles.sumHint}>Held in escrow until we verify it</Text>
             </View>
             <Text style={styles.sumDown}>₱{down}</Text>
@@ -231,7 +247,14 @@ export default function RentalPaymentScreen() {
           </View>
         </View>
 
-        <Text style={styles.sectionLabel}>GCASH DOWNPAYMENT (50%)</Text>
+        <AdvancePaymentPolicyCard
+          depositPct={policy.depositPct}
+          cutoffHours={policy.cutoffHours}
+        />
+
+        <Text style={styles.sectionLabel}>
+          GCASH DOWNPAYMENT ({Math.round(policy.depositPct * 100)}%)
+        </Text>
         {qrUrl ? (
           <Image source={{ uri: qrUrl }} style={styles.qrImage} resizeMode="contain" />
         ) : (
@@ -278,12 +301,28 @@ export default function RentalPaymentScreen() {
           </View>
         )}
 
+        <Pressable
+          onPress={() => setPolicyAccepted((v) => !v)}
+          disabled={busy}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: policyAccepted }}
+          style={styles.ackRow}
+        >
+          <View style={[styles.checkbox, policyAccepted && styles.checkboxOn]}>
+            {policyAccepted && <Text style={styles.checkboxTick}>✓</Text>}
+          </View>
+          <Text style={styles.ackText}>
+            I understand the advance booking policy — the deposit is refundable only
+            until the cutoff.
+          </Text>
+        </Pressable>
+
         <View style={styles.footer}>
           <PrimaryButton
             label={rentalId ? 'Retry downpayment' : `Pay ₱${down} & request rental`}
             onPress={submit}
             loading={busy}
-            disabled={busy || !profile || !proofUri}
+            disabled={busy || !profile || !proofUri || !policyAccepted}
           />
         </View>
       </ScrollView>
@@ -377,6 +416,31 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   errorText: { flexShrink: 1, color: colors.danger, fontSize: 13, lineHeight: 18 },
+
+  ackRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+    paddingVertical: spacing.xs,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: radii.sm,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { borderColor: colors.primary, backgroundColor: colors.primaryTint },
+  checkboxTick: { color: colors.primary, fontSize: 13, fontWeight: '800' },
+  ackText: {
+    flex: 1,
+    ...typography.caption,
+    color: colors.textSecondary,
+    lineHeight: 18,
+  },
 
   footer: { marginTop: spacing.xl },
 });

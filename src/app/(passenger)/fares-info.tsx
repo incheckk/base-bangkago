@@ -1,17 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AdvancePaymentPolicyCard } from '@/components/AdvancePaymentPolicyCard';
 import { Icon } from '@/components/Icon';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { LoadingState } from '@/components/States';
 import { useRoutes } from '@/hooks/useRoutes';
 import { useAllPorts } from '@/hooks/useAllPorts';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 const INFO = [
   { icon: '⏰', title: 'Operating Hours', desc: '5:00 AM – 6:00 PM daily' },
-  { icon: '🎫', title: 'Booking Policy', desc: 'Book up to 14 days in advance. Cancel for free any time before departure.' },
+  { icon: '🎫', title: 'Booking Policy', desc: 'Book up to 14 days in advance. Advance bookings need a downpayment — see the policy below.' },
   { icon: '🧳', title: 'Luggage Allowance', desc: '1 carry-on bag included. Additional luggage may incur extra fees.' },
   { icon: '⚠️', title: 'Safety', desc: 'Life jackets provided. Trips may be cancelled due to weather conditions.' },
 ];
@@ -20,6 +23,21 @@ export default function FaresInfo() {
   const { data: routes, loading } = useRoutes();
   const { data: ports } = useAllPorts();
   const [query, setQuery] = useState('');
+  // 103: the policy card reads live values; defaults keep it honest pre-103.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const nameOf = (id: string) => ports.find((p) => p.portId === id)?.portName ?? id;
 
@@ -117,6 +135,12 @@ export default function FaresInfo() {
           <Text style={styles.cardText}>Excess: ₱10/kg over 10kg · Max 50kg</Text>
           <Text style={styles.cardText}>Cross-island routes only (Mactan ↔ Olango)</Text>
         </View>
+
+        <Text style={[styles.title, { marginTop: spacing.xxl }]}>Advance Booking Policy</Text>
+        <AdvancePaymentPolicyCard
+          depositPct={policy.depositPct}
+          cutoffHours={policy.cutoffHours}
+        />
 
         <Text style={[styles.title, { marginTop: spacing.xxl }]}>Good to Know</Text>
         {INFO.map((item, i) => (

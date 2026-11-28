@@ -37,6 +37,11 @@
             </ol>
           </div>
 
+          <div class="alert alert-secondary mb-3" id="dpPolicy">
+            <strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong>
+            <span class="text-muted">loading…</span>
+          </div>
+
           <div class="row g-2 mb-3">
             <div class="col-md-3">
               <select id="dpStatusFilter" class="form-select">
@@ -99,7 +104,8 @@
           <div class="summary-box mb-2"><strong>Filed:</strong> <span id="mFiled">-</span></div>
           <div class="summary-box mb-2"><strong>Reviewed:</strong> <span id="mReviewed">-</span></div>
           <div class="summary-box mb-2"><strong>GCash ref:</strong> <span id="mRef">-</span></div>
-          <div class="summary-box mb-0"><strong>Commission / payout:</strong> <span id="mPayout">-</span></div>
+          <div class="summary-box mb-2"><strong>Commission / payout:</strong> <span id="mPayout">-</span></div>
+          <div class="summary-box mb-0"><strong>Refund / forfeiture:</strong> <span id="mRefundDue">-</span></div>
 
           <div class="alert alert-warning mt-3 mb-0 d-none" id="mWarning"></div>
 
@@ -327,6 +333,11 @@
               ${d.payoutStatus === 'failed' && d.payoutError
                 ? `<div class="text-danger">${esc(d.payoutError)}</div>`
                 : ''}
+              ${d.forfeitedAt
+                ? '<div class="text-danger">Deposit forfeited</div>'
+                : d.refundDue != null && d.refundDue > 0
+                  ? `<div class="text-warning">Refund due ${peso(d.refundDue)}</div>`
+                  : ''}
             </td>
             <td>
               <button class="btn btn-sm btn-outline-primary" onclick="openReview('${d.downpaymentId}')">
@@ -394,7 +405,8 @@
 
     function applyReviewState(d){
       const pending = d.status === 'pending';
-      const refundable = d.status === 'pending' || d.status === 'approved';
+      // 103: a forfeited deposit is not refundable, whatever the row status.
+      const refundable = (d.status === 'pending' || d.status === 'approved') && !d.forfeitedAt;
       mApproveBtn.disabled = !pending || d.targetStatus === 'cancelled';
       mRefundBtn.disabled = !refundable;
       mRejectBtn.disabled = !pending;
@@ -417,6 +429,11 @@
       document.getElementById('mPayout').textContent = d.commissionAmount == null
         ? payoutLabel(d)
         : `Commission ${peso(d.commissionAmount)} of the ${peso(d.amount + d.commissionAmount)} fare · ${payoutLabel(d)}`;
+      document.getElementById('mRefundDue').textContent = d.forfeitedAt
+        ? `Deposit forfeited${d.forfeitReason ? ' — ' + d.forfeitReason : ''}. No refund is owed.`
+        : d.refundDue != null && d.refundDue > 0
+          ? `Refund due ${peso(d.refundDue)} — cancelled before the cutoff.`
+          : 'No refund owed.';
 
       const warning = targetWarning(d);
       const warningBox = document.getElementById('mWarning');
@@ -479,6 +496,31 @@
     dpSearch.addEventListener('input', runFilter);
     dpStatusFilter.addEventListener('change', runFilter);
 
+    // 103: read-only mirror of the one advance-booking policy. Editing it
+    // lives on Admin -> Downpayments in the app.
+    async function loadPolicy() {
+      const box = document.getElementById('dpPolicy');
+      const fallback = '<strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong> '
+        + '<span class="text-muted">50% deposit, refundable in full until 24h before sailing; '
+        + 'forfeited inside the cutoff or on a no-show. Same-day bookings pay no deposit.</span>';
+      try {
+        const c = window.bangkagoServices.getClient();
+        const { data, error } = await c.from('app_settings')
+          .select('key, value')
+          .in('key', ['advance_deposit_pct', 'advance_refund_cutoff_hours']);
+        if (error) throw error;
+        const map = {};
+        (data || []).forEach(function(r){ map[r.key] = r.value; });
+        const pct = Math.round(Number(map.advance_deposit_pct ?? 0.5) * 100);
+        const cutoff = Number(map.advance_refund_cutoff_hours ?? 24);
+        box.innerHTML = '<strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong> '
+          + `<span class="text-muted">${pct}% deposit, refundable in full until ${cutoff}h before `
+          + 'sailing; forfeited inside the cutoff or on a no-show. Same-day bookings pay no deposit.</span>';
+      } catch (e) {
+        box.innerHTML = fallback;
+      }
+    }
+
     async function loadDownpayments() {
       showLoading(true);
       try {
@@ -513,6 +555,7 @@
     (async function () {
       try {
         await window.bangkagoAuthReady;
+        await loadPolicy();
         await loadDownpayments();
       } catch (e) {
         console.error('Auth guard failed:', e);

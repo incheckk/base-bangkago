@@ -37,11 +37,6 @@
             </ol>
           </div>
 
-          <div class="alert alert-secondary mb-3" id="dpPolicy">
-            <strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong>
-            <span class="text-muted">loading…</span>
-          </div>
-
           <div class="row g-2 mb-3">
             <div class="col-md-3">
               <select id="dpStatusFilter" class="form-select">
@@ -63,7 +58,9 @@
                 <tr>
                   <th>Payer</th>
                   <th>Trip / Rental</th>
-                  <th>Amount</th>
+                  <th aria-sort="ascending">
+                    Amount <i class="bi bi-arrow-up-short" aria-hidden="true"></i>
+                  </th>
                   <th>Receipt</th>
                   <th>Filed</th>
                   <th>Status</th>
@@ -86,6 +83,33 @@
     </main>
   </div>
 
+  <!-- ENTRY CONFIRMATION -->
+  <div class="modal fade" id="continueDownpaymentsModal" tabindex="-1"
+    aria-labelledby="continueDownpaymentsTitle" aria-describedby="continueDownpaymentsMessage"
+    aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="continueDownpaymentsTitle">Continue to Downpayments?</h5>
+        </div>
+        <div class="modal-body" id="continueDownpaymentsMessage">
+          Before approving, compare the receipt Ref No., amount, and date with your GCash
+          Transactions, then confirm the money reached the Admin GCash account. Reject invalid
+          receipts with a reason; refund only when the payment must be returned.
+          <p class="mb-0 mt-3 fw-semibold">Do you want to continue?</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" id="continueDownpaymentsNo">
+            No
+          </button>
+          <button type="button" class="btn btn-bangkago" id="continueDownpaymentsYes">
+            Yes, continue
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- REVIEW DECISION MODAL -->
   <div class="modal fade" id="dpModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
@@ -104,8 +128,7 @@
           <div class="summary-box mb-2"><strong>Filed:</strong> <span id="mFiled">-</span></div>
           <div class="summary-box mb-2"><strong>Reviewed:</strong> <span id="mReviewed">-</span></div>
           <div class="summary-box mb-2"><strong>GCash ref:</strong> <span id="mRef">-</span></div>
-          <div class="summary-box mb-2"><strong>Commission / payout:</strong> <span id="mPayout">-</span></div>
-          <div class="summary-box mb-0"><strong>Refund / forfeiture:</strong> <span id="mRefundDue">-</span></div>
+          <div class="summary-box mb-0"><strong>Commission / payout:</strong> <span id="mPayout">-</span></div>
 
           <div class="alert alert-warning mt-3 mb-0 d-none" id="mWarning"></div>
 
@@ -173,6 +196,7 @@
     let downpayments = [];
     let selectedDownpaymentId = null;
     let deepLinkHandled = false;
+    let continueToDownpayments = false;
 
     const dpBody = document.getElementById('dpBody');
     const dpSearch = document.getElementById('dpSearch');
@@ -187,6 +211,10 @@
     const mRejectBtn = document.getElementById('mRejectBtn');
     const mRejectBox = document.getElementById('mRejectBox');
     const mRejectReason = document.getElementById('mRejectReason');
+    const continueDownpaymentsModal = new bootstrap.Modal(
+      document.getElementById('continueDownpaymentsModal'),
+      { backdrop: 'static', keyboard: false }
+    );
     let photoRequestId = 0;
 
     function peso(n){ return `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`; }
@@ -299,6 +327,7 @@
         const hay = `${payerName(d)} ${d.label || ''} ${d.serviceLabel || ''} ${targetStatusLabel(d.targetStatus)}`.toLowerCase();
         return (!s || d.status === s) && (!q || hay.includes(q));
       });
+      rows.sort((a, b) => Number(a.amount) - Number(b.amount));
       render(rows);
     }
 
@@ -333,11 +362,6 @@
               ${d.payoutStatus === 'failed' && d.payoutError
                 ? `<div class="text-danger">${esc(d.payoutError)}</div>`
                 : ''}
-              ${d.forfeitedAt
-                ? '<div class="text-danger">Deposit forfeited</div>'
-                : d.refundDue != null && d.refundDue > 0
-                  ? `<div class="text-warning">Refund due ${peso(d.refundDue)}</div>`
-                  : ''}
             </td>
             <td>
               <button class="btn btn-sm btn-outline-primary" onclick="openReview('${d.downpaymentId}')">
@@ -403,10 +427,19 @@
       document.getElementById('receiptPhotoBox').replaceChildren();
     });
 
+    document.getElementById('continueDownpaymentsNo').addEventListener('click', () => {
+      window.location.replace('admin-dashboard.html');
+    });
+    document.getElementById('continueDownpaymentsYes').addEventListener('click', () => {
+      if (continueToDownpayments) return;
+      continueToDownpayments = true;
+      continueDownpaymentsModal.hide();
+      void loadDownpayments();
+    });
+
     function applyReviewState(d){
       const pending = d.status === 'pending';
-      // 103: a forfeited deposit is not refundable, whatever the row status.
-      const refundable = (d.status === 'pending' || d.status === 'approved') && !d.forfeitedAt;
+      const refundable = d.status === 'pending' || d.status === 'approved';
       mApproveBtn.disabled = !pending || d.targetStatus === 'cancelled';
       mRefundBtn.disabled = !refundable;
       mRejectBtn.disabled = !pending;
@@ -429,11 +462,6 @@
       document.getElementById('mPayout').textContent = d.commissionAmount == null
         ? payoutLabel(d)
         : `Commission ${peso(d.commissionAmount)} of the ${peso(d.amount + d.commissionAmount)} fare · ${payoutLabel(d)}`;
-      document.getElementById('mRefundDue').textContent = d.forfeitedAt
-        ? `Deposit forfeited${d.forfeitReason ? ' — ' + d.forfeitReason : ''}. No refund is owed.`
-        : d.refundDue != null && d.refundDue > 0
-          ? `Refund due ${peso(d.refundDue)} — cancelled before the cutoff.`
-          : 'No refund owed.';
 
       const warning = targetWarning(d);
       const warningBox = document.getElementById('mWarning');
@@ -496,31 +524,6 @@
     dpSearch.addEventListener('input', runFilter);
     dpStatusFilter.addEventListener('change', runFilter);
 
-    // 103: read-only mirror of the one advance-booking policy. Editing it
-    // lives on Admin -> Downpayments in the app.
-    async function loadPolicy() {
-      const box = document.getElementById('dpPolicy');
-      const fallback = '<strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong> '
-        + '<span class="text-muted">50% deposit, refundable in full until 24h before sailing; '
-        + 'forfeited inside the cutoff or on a no-show. Same-day bookings pay no deposit.</span>';
-      try {
-        const c = window.bangkagoServices.getClient();
-        const { data, error } = await c.from('app_settings')
-          .select('key, value')
-          .in('key', ['advance_deposit_pct', 'advance_refund_cutoff_hours']);
-        if (error) throw error;
-        const map = {};
-        (data || []).forEach(function(r){ map[r.key] = r.value; });
-        const pct = Math.round(Number(map.advance_deposit_pct ?? 0.5) * 100);
-        const cutoff = Number(map.advance_refund_cutoff_hours ?? 24);
-        box.innerHTML = '<strong><i class="bi bi-shield-check me-1"></i>Advance booking policy:</strong> '
-          + `<span class="text-muted">${pct}% deposit, refundable in full until ${cutoff}h before `
-          + 'sailing; forfeited inside the cutoff or on a no-show. Same-day bookings pay no deposit.</span>';
-      } catch (e) {
-        box.innerHTML = fallback;
-      }
-    }
-
     async function loadDownpayments() {
       showLoading(true);
       try {
@@ -547,7 +550,7 @@
     // Real-time updates: escrow rows and the booking status shown beside them.
     ['downpayments', 'bookings', 'boat_rentals'].forEach(function(table) {
       window.bangkagoRealtime.subscribe(table, null, function() {
-        loadDownpayments();
+        if (continueToDownpayments) loadDownpayments();
       });
     });
 
@@ -555,8 +558,7 @@
     (async function () {
       try {
         await window.bangkagoAuthReady;
-        await loadPolicy();
-        await loadDownpayments();
+        continueDownpaymentsModal.show();
       } catch (e) {
         console.error('Auth guard failed:', e);
         // Never auto-redirect from here: the guard already distinguishes

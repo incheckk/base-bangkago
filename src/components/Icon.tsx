@@ -66,6 +66,17 @@ export const ICONS = {
   cloud: 'cloud',
   rain: 'rainy',
   storm: 'thunderstorm',
+  // boat profile (105)
+  crew: 'person',
+  weight: 'barbell',
+  // rental inclusions (104) — `crew` above doubles as "Boatman & crew"
+  fuel: 'flame',
+  lifeJacket: 'shield-checkmark',
+  snorkel: 'fish',
+  cooler: 'snow',
+  floater: 'help-buoy',
+  shade: 'umbrella',
+  water: 'water',
 } as const;
 
 export type IconName = keyof typeof ICONS;

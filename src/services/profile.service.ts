@@ -1,5 +1,11 @@
 import { friendlyAuthError } from './auth.service';
-import { addressError, capacityError, nameError } from '../utils/validation';
+import {
+  addressError,
+  capacityError,
+  crewError,
+  maxLoadError,
+  nameError,
+} from '../utils/validation';
 import { supabase } from './supabase';
 
 export const friendlyError = friendlyAuthError;
@@ -75,13 +81,23 @@ interface BoatArgs {
   uid: string;
   boatName: string;
   capacity: string;
+  /** Crew, counted inside capacity (105). '' or omitted = leave unchanged. */
+  crewCount?: string;
+  /**
+   * Rated max load in kg (105). Omitted = leave unchanged; '' = clear it.
+   * Unlike capacity, a blank here is a real answer — max load is optional,
+   * and the edit form pre-fills it, so blank only arrives when cleared.
+   */
+  maxLoadKg?: string;
 }
 
 /**
  * Updates bangkero display name and creates/updates their primary bangka.
  * For now we create a single bangka entry if one doesn't exist.
  */
-export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise<void> {
+export async function updateBoat({
+  uid, boatName, capacity, crewCount, maxLoadKg,
+}: BoatArgs): Promise<void> {
   const name = boatName.trim();
   if (name) {
     const nameErr = nameError(name);
@@ -93,6 +109,21 @@ export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise
     const invalid = capacityError(capacity);
     if (invalid) throw new Error(invalid);
     parsed = Number(capacity.trim());
+  }
+
+  let crew: number | null = null;
+  if (crewCount?.trim()) {
+    const invalid = crewError(crewCount);
+    if (invalid) throw new Error(invalid);
+    crew = Number(crewCount.trim());
+  }
+
+  // undefined = untouched; null = cleared; number = set.
+  let load: number | null | undefined;
+  if (maxLoadKg !== undefined) {
+    const invalid = maxLoadError(maxLoadKg);
+    if (invalid) throw new Error(invalid);
+    load = maxLoadKg.trim() ? Number(maxLoadKg.trim()) : null;
   }
 
   // Update bangkeros display name. The boat fallback below uses it so a
@@ -108,7 +139,7 @@ export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise
   // Upsert the boat. `.limit(1)` matters: duplicate bangkas rows used to
   // make maybeSingle() error, so every save fell into the insert branch
   // and created yet another boat.
-  if (name || parsed) {
+  if (name || parsed !== null || crew !== null || load !== undefined) {
     const { data: existing } = await supabase
       .from('bangkas')
       .select('id')
@@ -121,9 +152,17 @@ export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise
     if (existing) {
       // UPDATE sends dirty fields only — the old `|| 'My Bangka' /
       // || 10` fallbacks clobbered the untouched column on every save.
-      const patch: { bangka_name?: string; capacity?: number; is_active?: boolean } = {};
+      const patch: {
+        bangka_name?: string;
+        capacity?: number;
+        crew_count?: number;
+        max_load_kg?: number | null;
+        is_active?: boolean;
+      } = {};
       if (name) patch.bangka_name = name;
       if (parsed !== null) patch.capacity = parsed;
+      if (crew !== null) patch.crew_count = crew;
+      if (load !== undefined) patch.max_load_kg = load;
       // 081 refuses every accept on a boat with is_active = false, and the
       // app has no other activation path — saving your own boat re-arms it.
       patch.is_active = true;
@@ -139,6 +178,9 @@ export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise
           bangka_name: name || operator?.display_name || 'My Bangka',
           bangka_type: 'pump_boat',
           capacity: parsed || 10,
+          // Only sent when set, so an insert still works before 105 runs.
+          ...(crew !== null ? { crew_count: crew } : {}),
+          ...(load != null ? { max_load_kg: load } : {}),
           bangkero_id: uid,
         });
       if (error) throw error;
@@ -148,7 +190,11 @@ export async function updateBoat({ uid, boatName, capacity }: BoatArgs): Promise
 
 export interface MyBoat {
   bangkaName: string;
+  /** Everyone the boat carries, bangkero and crew included. Seats = capacity − 1 − crew. */
   capacity: number | null;
+  /** Helpers besides the bangkero, counted inside capacity (105). 1 on a DB without the column. */
+  crewCount: number;
+  maxLoadKg: number | null;
 }
 
 /**
@@ -160,7 +206,9 @@ export interface MyBoat {
 export async function getMyBoat(uid: string): Promise<MyBoat | null> {
   const { data, error } = await supabase
     .from('bangkas')
-    .select('bangka_name, capacity')
+    // `*`, not a column list: naming crew_count would make this query
+    // fail outright on a DB that hasn't run 105 yet.
+    .select('*')
     .eq('bangkero_id', uid)
     .is('deleted_at', null)
     .order('id')
@@ -171,5 +219,7 @@ export async function getMyBoat(uid: string): Promise<MyBoat | null> {
   return {
     bangkaName: (data.bangka_name as string) ?? '',
     capacity: data.capacity != null ? Number(data.capacity) : null,
+    crewCount: data.crew_count != null ? Number(data.crew_count) : 1,
+    maxLoadKg: data.max_load_kg != null ? Number(data.max_load_kg) : null,
   };
 }

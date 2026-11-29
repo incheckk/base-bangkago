@@ -68,6 +68,37 @@ export function capacityError(value: string | number): string | null {
 }
 
 /**
+ * Crew aboard (105): the bangkero's helpers, NOT counting the bangkero, who
+ * is always aboard and counted separately (utils/seats.ts). 0 = sails alone;
+ * five covers a large bangka. Mirrors bangkas_crew_count_range.
+ */
+export const MIN_CREW = 0;
+export const MAX_CREW = 5;
+
+export function crewError(value: string | number): string | null {
+  const n = Number(String(value).trim());
+  if (!Number.isInteger(n) || n < MIN_CREW || n > MAX_CREW) {
+    return `Crew must be between ${MIN_CREW} and ${MAX_CREW}.`;
+  }
+  return null;
+}
+
+/** Rated maximum load in kg (105). Mirrors bangkas_max_load_range. */
+export const MIN_LOAD_KG = 100;
+export const MAX_LOAD_KG = 20000;
+
+/** null = valid. Blank is valid too — max load is optional. */
+export function maxLoadError(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < MIN_LOAD_KG || n > MAX_LOAD_KG) {
+    return `Max load must be between ${MIN_LOAD_KG} and ${MAX_LOAD_KG} kg.`;
+  }
+  return null;
+}
+
+/**
  * Payout destination (095): a GCash mobile number. Stored one way —
  * 09XXXXXXXXX — so the payout call never has to guess between +63 and 0.
  */

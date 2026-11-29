@@ -1,4 +1,6 @@
+import { INCLUSION_NOTE_MAX, sanitizeInclusions } from '../config/rentalInclusions';
 import type { BoatRentalDoc } from '../types/models';
+import { passengerSeats } from '../utils/seats';
 import { createNotification } from './notification.service';
 import { requirePersonalDetails } from './profile.service';
 import { supabase } from './supabase';
@@ -53,10 +55,60 @@ export interface RentableBangka {
   bangkaName: string;
   bangkaType: string | null;
   bangkaPhoto: string | null;
+  /** Everyone the boat carries, bangkero and crew included. Drives the price tier. */
   capacity: number;
   standardPrice: number;
   bangkeroId: string;
   displayName: string;
+  /** Inclusion keys (104). Empty on a DB without the migration. */
+  inclusions: string[];
+  inclusionsNote: string | null;
+  /** Helpers besides the bangkero (105), counted inside `capacity`. */
+  crewCount: number;
+  /** What a passenger can book: capacity − bangkero − crew. Every limit uses this. */
+  seats: number;
+  maxLoadKg: number | null;
+}
+
+/** One catalog row → RentableBangka. Shared by the list and the profile. */
+function mapRentable(row: any): RentableBangka {
+  const capacity = Number(row.capacity);
+  const crewCount = row.crew_count != null ? Number(row.crew_count) : 1;
+  return {
+    bangkaId: row.id,
+    bangkaName: row.bangka_name,
+    bangkaType: row.bangka_type,
+    bangkaPhoto: row.bangka_photo ?? null,
+    capacity,
+    standardPrice: Number(row.standard_price ?? tierStandardPrice(capacity)),
+    bangkeroId: row.bangkero_id,
+    displayName: row.bangkeros?.display_name ?? 'Bangkero',
+    // ?? fallbacks keep the catalog rendering on a DB without 104/105.
+    inclusions: sanitizeInclusions(row.inclusions ?? []),
+    inclusionsNote: row.inclusions_note ?? null,
+    crewCount,
+    seats: passengerSeats(capacity, crewCount),
+    maxLoadKg: row.max_load_kg != null ? Number(row.max_load_kg) : null,
+  };
+}
+
+/**
+ * One boat's public profile — what a passenger reads before renting it.
+ * Same filters as the catalog: a boat that isn't listed, or whose operator
+ * isn't verified, has no profile to open (returns null, not an error).
+ */
+export async function getBangkaProfile(bangkaId: string): Promise<RentableBangka | null> {
+  const { data, error } = await supabase
+    .from('bangkas')
+    .select('*, bangkeros!inner(id, display_name, verification_stat, is_deleted)')
+    .eq('id', bangkaId)
+    .eq('bangkeros.verification_stat', 'verified')
+    .eq('bangkeros.is_deleted', false)
+    .eq('rental_listed', true)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapRentable(data) : null;
 }
 
 export async function getRentableBangkas(): Promise<RentableBangka[]> {
@@ -74,16 +126,7 @@ export async function getRentableBangkas(): Promise<RentableBangka[]> {
     .order('capacity');
 
   if (error) throw error;
-  return (data ?? []).map((row: any) => ({
-    bangkaId: row.id,
-    bangkaName: row.bangka_name,
-    bangkaType: row.bangka_type,
-    bangkaPhoto: row.bangka_photo ?? null,
-    capacity: Number(row.capacity),
-    standardPrice: Number(row.standard_price ?? tierStandardPrice(Number(row.capacity))),
-    bangkeroId: row.bangkero_id,
-    displayName: row.bangkeros?.display_name ?? 'Bangkero',
-  }));
+  return (data ?? []).map(mapRentable);
 }
 
 // -------------------------------------------------------------
@@ -411,6 +454,8 @@ export interface OwnBangka {
   capacity: number;
   standardPrice: number;
   rentalListed: boolean;
+  inclusions: string[];
+  inclusionsNote: string | null;
 }
 
 export async function getOwnBangkas(bangkeroUid: string): Promise<OwnBangka[]> {
@@ -430,7 +475,37 @@ export async function getOwnBangkas(bangkeroUid: string): Promise<OwnBangka[]> {
     capacity: Number(row.capacity),
     standardPrice: Number(row.standard_price ?? tierStandardPrice(Number(row.capacity))),
     rentalListed: !!row.rental_listed,
+    inclusions: sanitizeInclusions(row.inclusions ?? []),
+    inclusionsNote: row.inclusions_note ?? null,
   }));
+}
+
+/**
+ * Save what this boat's charter includes (104).
+ *
+ * Used by the bangkero on their own boat and by an admin on any boat —
+ * both go through `bangkas`, so RLS decides who may write, not this
+ * function. Keys are sanitized here as well as CHECKed in the database:
+ * the DB rejects a bad key with a constraint error the passenger would
+ * never understand, so drop it before it gets there.
+ */
+export async function setInclusions(
+  bangkaId: string,
+  inclusions: string[],
+  note: string | null
+): Promise<void> {
+  const trimmed = (note ?? '').trim();
+  if (trimmed.length > INCLUSION_NOTE_MAX) {
+    throw new Error(`Keep the note under ${INCLUSION_NOTE_MAX} characters.`);
+  }
+  const { error } = await supabase
+    .from('bangkas')
+    .update({
+      inclusions: sanitizeInclusions(inclusions),
+      inclusions_note: trimmed || null,
+    })
+    .eq('id', bangkaId);
+  if (error) throw error;
 }
 
 export async function setStandardPrice(bangkaId: string, standardPrice: number): Promise<void> {

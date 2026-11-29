@@ -47,6 +47,7 @@ import { formatPhone } from '@/utils/phone';
 import { alertPing } from '@/utils/feedback';
 import { bookingTypeLabel } from '@/utils/booking-label';
 import { nameError, payoutNumberError, capacityError } from '@/utils/validation';
+import { passengerSeats } from '@/utils/seats';
 import { groupAcceptedBookings, type TripGroup } from '@/utils/trip-groups';
 
 /** 45000 → "0:45" — the hold and dwell countdowns. */
@@ -163,6 +164,11 @@ export default function BangkeroHome() {
   const [myBoat, setMyBoat] = useState<MyBoat | null>(null);
   const [boatChecked, setBoatChecked] = useState(false);
   const myCapacity = myBoat?.capacity ?? null;
+  // What dispatch actually checks against since 106: capacity minus the
+  // bangkero and crew. Every "is the boat full?" on this screen uses this,
+  // so the screen never says a request fits that Accept will then refuse.
+  // myCapacity stays for one job only — knowing whether a boat is set at all.
+  const mySeats = myCapacity !== null ? passengerSeats(myCapacity, myBoat?.crewCount ?? 1) : null;
   const boatNamed = !!myBoat?.bangkaName && myBoat.bangkaName !== 'My Bangka';
 
   const loadBoat = useCallback(async () => {
@@ -624,11 +630,11 @@ export default function BangkeroHome() {
       !bypass &&
       !advance &&
       b.serviceType !== 'rental' &&
-      myCapacity !== null &&
-      b.numOfPassenger + acceptedLoad > myCapacity
+      mySeats !== null &&
+      b.numOfPassenger + acceptedLoad > mySeats
     ) {
       return {
-        text: `Boat full — ${acceptedLoad + b.numOfPassenger}/${myCapacity} pax`,
+        text: `Boat full — ${acceptedLoad + b.numOfPassenger}/${mySeats} seats`,
         tone: 'block', canAccept: false, distance,
       };
     }
@@ -865,12 +871,12 @@ export default function BangkeroHome() {
       return;
     }
     const load = dayTrips.reduce((sum, t) => sum + t.numOfPassenger, 0);
-    const full = myCapacity !== null && load >= myCapacity;
+    const full = mySeats !== null && load >= mySeats;
     Alert.alert(
       full ? 'Ready to sail?' : 'Boat not full',
       full
-        ? `Your boat is full (${load}/${myCapacity} pax). Start the trip now?`
-        : `${load}/${myCapacity ?? '—'} seats taken. Do you still want to sail?`,
+        ? `Your boat is full (${load}/${mySeats} seats). Start the trip now?`
+        : `${load}/${mySeats ?? '—'} seats taken. Do you still want to sail?`,
       [
         { text: 'Not yet', style: 'cancel' },
         {
@@ -1107,7 +1113,7 @@ export default function BangkeroHome() {
                   : myCapacity === null
                     ? 'missing — tap to set'
                     : boatNamed
-                      ? `${myCapacity} pax`
+                      ? `${mySeats} seats`
                       : 'unnamed — tap to set'
               }
               onPress={boatChecked ? openBoat : undefined}
@@ -1461,7 +1467,8 @@ export default function BangkeroHome() {
         visible={sheetOpen}
         trips={sheetTrips}
         focusId={sheetBooking?.bookingId ?? null}
-        capacity={myCapacity}
+        // Seats, so the sheet's load bar and "boat full" agree with dispatch (106).
+        capacity={mySeats}
         notifying={notifying}
         onClose={closeSheet}
         onNotify={notifyPassengers}

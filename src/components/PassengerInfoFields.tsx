@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { TextField } from './TextField';
 import { REGION7_CITIES } from '../data/region7';
 import { addressCity, cityOptionLabel, composeAddress, parseAddress } from '../utils/address';
-import { MAX_CAPACITY, MIN_CAPACITY } from '../utils/validation';
+import { MAX_CAPACITY, MAX_CREW, MIN_CAPACITY, MIN_CREW } from '../utils/validation';
 import { colors, elevation, radii, spacing, touchTarget, typography } from '../theme/tokens';
 
 /**
@@ -26,6 +26,10 @@ const AGE_OPTIONS = Array.from({ length: 120 }, (_, i) => String(i + 1));
 const CAPACITY_OPTIONS = Array.from(
   { length: MAX_CAPACITY - MIN_CAPACITY + 1 },
   (_, i) => String(MIN_CAPACITY + i),
+);
+const CREW_OPTIONS = Array.from(
+  { length: MAX_CREW - MIN_CREW + 1 },
+  (_, i) => String(MIN_CREW + i),
 );
 
 function ChoiceSheet({
@@ -160,8 +164,10 @@ export function AgePicker({
 }
 
 /**
- * Boat capacity, 10–25 (validation.ts). Lives here because it reuses the
- * choice sheet below — the same list-instead-of-typing rule as age.
+ * Boat capacity, 10–25 (validation.ts): everyone the boat carries, the
+ * bangkero and crew included. Passenger seats are this minus the bangkero
+ * and the crew — see utils/seats.ts. Lives here because it reuses the choice sheet below — the
+ * same list-instead-of-typing rule as age.
  */
 export function CapacityPicker({
   value, onChange,
@@ -172,11 +178,34 @@ export function CapacityPicker({
 }) {
   return (
     <ChoiceField
-      label="Capacity (passengers)"
+      label="Boat capacity (incl. crew)"
       title="Boat capacity"
       value={value}
       placeholder="Select capacity"
       options={CAPACITY_OPTIONS}
+      onSelect={onChange}
+    />
+  );
+}
+
+/**
+ * Crew aboard (105) — the bangkero's helpers, not the bangkero himself, who
+ * is always counted separately. Each one, and the bangkero, is a place
+ * passengers can't book. Same choice sheet as capacity.
+ */
+export function CrewPicker({
+  value, onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <ChoiceField
+      label="Crew (not counting you)"
+      title="Crew aboard"
+      value={value}
+      placeholder="Select crew"
+      options={CREW_OPTIONS}
       onSelect={onChange}
     />
   );

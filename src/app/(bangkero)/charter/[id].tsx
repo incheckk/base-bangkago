@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePorts } from '@/hooks/useSupabase';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { useVesselTracking } from '@/hooks/useVesselTracking';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { friendlyError } from '@/services/booking.service';
 import { getDownpaymentByRental } from '@/services/downpayment.service';
 import { createNotification } from '@/services/notification.service';
@@ -24,6 +25,7 @@ import {
 } from '@/services/rental.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import type { PassengerDetailDoc } from '@/types/models';
+import { DEFAULT_ADVANCE_POLICY, remainderAmount } from '@/utils/advance-policy';
 import { manilaTodayIso } from '@/utils/date';
 
 /**
@@ -46,6 +48,22 @@ export default function CharterSailingScreen() {
   const [tickBusy, setTickBusy] = useState<string | null>(null);
   // The under-way clock: a charter has no ETA, so show how long it has run.
   const [now, setNow] = useState(() => Date.now());
+  // 103: the deposit share comes from the one advance-booking policy.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // The tracker runs app-wide (bangkero layout), so the boat's own fixes
   // already exist — the charter just renders the newest one.
@@ -117,8 +135,8 @@ export default function CharterSailingScreen() {
   async function finish() {
     if (!row || busy) return;
     // Remainder = total minus what escrow actually holds (same rule the
-    // rentals list used). Falls back to the half split when unreadable.
-    let remainder = row.totalPrice - Math.round(row.totalPrice * 0.5);
+    // rentals list used). Falls back to the policy split when unreadable.
+    let remainder = remainderAmount(row.totalPrice, policy.depositPct);
     try {
       const escrow = await getDownpaymentByRental(row.rentalId);
       if (escrow && escrow.status === 'approved') remainder = row.totalPrice - escrow.amount;
@@ -127,7 +145,7 @@ export default function CharterSailingScreen() {
     }
     Alert.alert(
       'Finish this charter?',
-      `Confirm the charter is over and you collected ₱${remainder} in person. BangkaGo releases the 50% escrow to you.`,
+      `Confirm the charter is over and you collected ₱${remainder} in person. BangkaGo releases the ${Math.round(policy.depositPct * 100)}% escrow to you.`,
       [
         { text: 'Go back', style: 'cancel' },
         {
@@ -346,7 +364,7 @@ export default function CharterSailingScreen() {
 
         {row.completedAt && (
           <Text style={styles.done}>
-            Charter finished {timeLabel(row.completedAt)}. BangkaGo releases the held 50% to
+            Charter finished {timeLabel(row.completedAt)}. BangkaGo releases the held downpayment to
             your GCash once confirmed.
           </Text>
         )}

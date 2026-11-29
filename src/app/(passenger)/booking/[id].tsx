@@ -14,6 +14,7 @@ import { StatusPill } from '@/components/StatusPill';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { useAuth } from '@/hooks/useAuth';
 import { useBooking, usePortQueue, usePorts } from '@/hooks/useSupabase';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { cancelBooking, friendlyError, isAdvanceDate } from '@/services/booking.service';
 import { getDownpaymentByBooking } from '@/services/downpayment.service';
 import { getIslandPackage } from '@/services/island-package.service';
@@ -30,6 +31,9 @@ import { supabase } from '@/services/supabase';
 import { getLatestPositionForBangkero } from '@/services/tracking.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import type { BookingDoc, DownpaymentDoc, IslandPackageDoc, ParcelDoc, PassengerDetailDoc, PaymentDoc } from '@/types/models';
+import {
+  DEFAULT_ADVANCE_POLICY, depositAmount, refundDue, sailingDateTime,
+} from '@/utils/advance-policy';
 import { formatPhone } from '@/utils/phone';
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -104,6 +108,8 @@ export default function BookingDetail() {
   // GCash escrow row (015) — pending → approved flips live when the
   // admin reviews it in Admin → Downpayments.
   const [downpayment, setDownpayment] = useState<DownpaymentDoc | null>(null);
+  // 103: refund cutoff for the cancel dialog.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
   const [pkg, setPkg] = useState<IslandPackageDoc | null>(null);
   // Cargo bookings carry their parcel inline — receiver + mode rows.
   const [parcel, setParcel] = useState<ParcelDoc | null>(null);
@@ -112,6 +118,20 @@ export default function BookingDetail() {
   const [companions, setCompanions] = useState<PassengerDetailDoc[]>([]);
   const [editing, setEditing] = useState<PassengerDetailDoc | null>(null);
   const [riderReload, setRiderReload] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -286,10 +306,15 @@ export default function BookingDetail() {
    *  truth about money: an approved escrow downpayment is NOT refunded here. */
   function confirmCancel() {
     const held = downpayment && (downpayment.status === 'pending' || downpayment.status === 'approved');
+    const deposit = downpayment?.amount ?? 0;
+    const sailing = sailingDateTime(booking?.scheduledDate ?? null, booking?.scheduledTime ?? null);
+    const refund = refundDue(deposit, sailing, policy.cutoffHours);
     Alert.alert(
       'Cancel this booking?',
       held
-        ? `You filed a ₱${downpayment.amount} downpayment for this trip. Cancelling does not refund it automatically — BangkaGo refunds it for you. The fare itself is collected on board.`
+        ? refund > 0
+          ? `You filed a ₱${deposit} downpayment. Cancelling now refunds the full ₱${refund} — you are at least ${policy.cutoffHours} hours before sailing. The fare itself is collected on board.`
+          : `You filed a ₱${deposit} downpayment. You are inside the ${policy.cutoffHours}-hour cutoff, so the deposit is forfeited. The fare itself is collected on board.`
         : 'Your bangkero will be told you cancelled. The fare is collected on board, so nothing has been charged.',
       [
         { text: 'Keep booking', style: 'cancel' },
@@ -379,10 +404,15 @@ export default function BookingDetail() {
 
   function confirmEscape() {
     const held = downpayment && (downpayment.status === 'pending' || downpayment.status === 'approved');
+    const deposit = downpayment?.amount ?? 0;
+    const sailing = sailingDateTime(booking?.scheduledDate ?? null, booking?.scheduledTime ?? null);
+    const refund = refundDue(deposit, sailing, policy.cutoffHours);
     Alert.alert(
       "I can't reach my boat",
       held
-        ? `Your trip will be cancelled. The fare is collected on board, but your ₱${downpayment.amount} downpayment is not refunded automatically — BangkaGo refunds it for you. Your bangkero is told you did not board, and you can book again right away.`
+        ? refund > 0
+          ? `Your trip will be cancelled and the full ₱${refund} deposit refunded — you are at least ${policy.cutoffHours} hours before sailing. The fare is collected on board. Your bangkero is told you did not board, and you can book again right away.`
+          : `Your trip will be cancelled. You are inside the ${policy.cutoffHours}-hour cutoff, so the ₱${deposit} deposit is forfeited. The fare is collected on board. Your bangkero is told you did not board, and you can book again right away.`
         : 'Your trip will be cancelled. You were not charged — the fare is collected on board. Your bangkero is told you did not board, and you can book again right away.',
       [
         { text: 'Keep booking', style: 'cancel' },
@@ -477,7 +507,7 @@ export default function BookingDetail() {
   const needsDownpayment = isAdvanceBooking
     && booking.status === 'pending'
     && (!downpayment || downpayment.status === 'rejected' || downpayment.status === 'refunded');
-  const downAmount = Math.round(booking.totalPrice / 2);
+  const downAmount = depositAmount(booking.totalPrice, policy.depositPct);
 
   return (
     <ScreenContainer padded={false}>
@@ -611,7 +641,7 @@ export default function BookingDetail() {
           <Row label="Payment" value={paymentLabel} />
           {downpayment ? (
             <Row
-              label="Downpayment (50%)"
+              label={`Downpayment (${Math.round(policy.depositPct * 100)}%)`}
               value={`₱${downpayment.amount} · ${
                 downpayment.status === 'approved'
                   ? 'confirmed by BangkaGo'
@@ -627,7 +657,7 @@ export default function BookingDetail() {
             // bookings pay onboard, so they never show this row.
             isAdvanceDate(booking.scheduledDate) && (
               <Row
-                label="Downpayment (50%)"
+                label={`Downpayment (${Math.round(policy.depositPct * 100)}%)`}
                 value={needsDownpayment ? 'Not paid yet' : 'Not recorded'}
               />
             )

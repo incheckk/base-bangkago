@@ -9,12 +9,16 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { friendlyError } from '@/services/booking.service';
 import { getDownpaymentByRental } from '@/services/downpayment.service';
 import { getPassengerDetailsByRentals } from '@/services/passenger-detail.service';
 import { cancelRental, getMyRentals, rentalDurationLabel, type PassengerRentalRow } from '@/services/rental.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import type { DownpaymentDoc, PassengerDetailDoc, RentalStatus } from '@/types/models';
+import {
+  DEFAULT_ADVANCE_POLICY, depositAmount, refundDue, sailingDateTime,
+} from '@/utils/advance-policy';
 
 const STATUS_STYLES: Record<RentalStatus, { label: string; fg: string; bg: string }> = {
   pending: { label: 'Pending', fg: colors.warning, bg: colors.warningTint },
@@ -48,6 +52,8 @@ export default function MyRentalsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // 103: deposit size and refund cutoff for the cancel dialog.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
 
   const load = useCallback(async () => {
     if (!user?.id) return;
@@ -81,15 +87,38 @@ export default function MyRentalsScreen() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useRealtimeQuery(load, [
     { table: 'boat_rentals', filter: user?.id ? `user_id=eq.${user.id}` : undefined },
     { table: 'downpayments' },
   ]);
 
   function askCancel(row: PassengerRentalRow) {
+    const filed = downs[row.rentalId];
+    const deposit = filed?.amount ?? depositAmount(row.totalPrice, policy.depositPct);
+    const sailing = sailingDateTime(row.rentalDate, null);
+    const refund = refundDue(deposit, sailing, policy.cutoffHours);
+    const money = !filed
+      ? 'No downpayment is on file.'
+      : refund > 0
+        ? `Your ₱${deposit} downpayment is refunded in full — you are at least ${policy.cutoffHours} hours before the charter.`
+        : `You are inside the ${policy.cutoffHours}-hour cutoff, so the ₱${deposit} downpayment is forfeited.`;
     Alert.alert(
       'Cancel this rental?',
-      `${row.boatName ?? 'The boat'} on ${row.rentalDate} (${rentalDurationLabel(row.hours)}) will be released. If you filed a downpayment, BangkaGo will refund it.`,
+      `${row.boatName ?? 'The boat'} on ${row.rentalDate} (${rentalDurationLabel(row.hours)}) will be released. ${money}`,
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Cancel rental', style: 'destructive', onPress: () => void doCancel(row) },
@@ -156,7 +185,7 @@ export default function MyRentalsScreen() {
             const down = downs[row.rentalId];
             const rideList = riders[row.rentalId] ?? [];
             const total = row.totalPrice;
-            const remainder = total - (down?.amount ?? Math.round(total * 0.5));
+            const remainder = total - (down?.amount ?? depositAmount(total, policy.depositPct));
             const justSubmitted = params.rentalId === row.rentalId;
             return (
               <View
@@ -202,7 +231,9 @@ export default function MyRentalsScreen() {
                 <View style={styles.divider} />
 
                 <View style={styles.moneyRow}>
-                  <Text style={styles.moneyLabel}>Downpayment (50%)</Text>
+                  <Text style={styles.moneyLabel}>
+                    Downpayment ({Math.round(policy.depositPct * 100)}%)
+                  </Text>
                   <Text style={styles.moneyValue}>
                     {down
                       ? `₱${down.amount} · ${DOWN_TEXT[down.status] ?? down.status}`

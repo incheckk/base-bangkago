@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AdvancePaymentPolicyCard } from '@/components/AdvancePaymentPolicyCard';
 import { CompanionForm, type Companion } from '@/components/CompanionForm';
 import { Icon } from '@/components/Icon';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
@@ -11,9 +12,13 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState } from '@/components/States';
 import { resolveInclusions } from '@/config/rentalInclusions';
 import { useAuth } from '@/hooks/useAuth';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { getRentalToday } from '@/services/dev.service';
 import { getBangkaBlockedDates, tierStandardPrice } from '@/services/rental.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import {
+  DEFAULT_ADVANCE_POLICY, depositAmount, remainderAmount,
+} from '@/utils/advance-policy';
 
 /**
  * Step 1 of renting a boat: who rides, when, how many (Phase 4C). The GCash
@@ -55,9 +60,12 @@ export default function RentalFormScreen() {
   const [companions, setCompanions] = useState<Companion[]>([]);
   // Days this boat/operator is already committed to (027) — dehighlighted below.
   const [blocked, setBlocked] = useState<string[]>([]);
+  // 103: deposit % and refund cutoff come from app_settings.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
 
   useEffect(() => {
     getRentalToday().then((v) => setSameDay(v === true)).catch(() => {});
+    getAdvancePaymentPolicy().then(setPolicy).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -81,8 +89,8 @@ export default function RentalFormScreen() {
   }, [params.bangkaId, days]);
 
   const total = rate;
-  const down = Math.round(total * 0.5);
-  const remainder = total - down;
+  const down = depositAmount(total, policy.depositPct);
+  const remainder = remainderAmount(total, policy.depositPct);
   // Seats, not capacity: the boat's capacity counts the bangkero and crew, so
   // capping at it let a rental name more passengers than there are seats.
   // Falls back to capacity only for links that predate the seats param.
@@ -205,7 +213,9 @@ export default function RentalFormScreen() {
           <View style={styles.sumDivider} />
           <View style={styles.sumRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.sumLabelStrong}>GCash downpayment (50%)</Text>
+              <Text style={styles.sumLabelStrong}>
+                GCash downpayment ({Math.round(policy.depositPct * 100)}%)
+              </Text>
               <Text style={styles.sumHint}>Paid next step to BangkaGo&apos;s QR · held in escrow</Text>
             </View>
             <Text style={styles.sumDown}>₱{down}</Text>
@@ -220,6 +230,11 @@ export default function RentalFormScreen() {
           The bangkero is notified once we confirm your downpayment, then confirms or
           declines. Nothing is charged in the app — the remainder is paid in person.
         </Text>
+
+        <AdvancePaymentPolicyCard
+          depositPct={policy.depositPct}
+          cutoffHours={policy.cutoffHours}
+        />
 
         <View style={styles.footer}>
           <PrimaryButton

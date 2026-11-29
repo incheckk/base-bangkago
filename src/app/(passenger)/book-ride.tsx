@@ -13,10 +13,12 @@ import { ErrorState, LoadingState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
 import { usePorts } from '@/hooks/useSupabase';
 import { useRoutes } from '@/hooks/useRoutes';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { getActiveBooking, getBookingBan, getMaxOnlineBangkaCapacity, routeIdFor } from '@/services/booking.service';
 import { getQueuedSeatCeiling } from '@/services/queue.service';
 import type { RouteDoc } from '@/types/models';
 import { colors, elevation, numeric, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 /** Ceiling while no boat reports a capacity (e.g. every bangkero offline). */
 const FALLBACK_MAX_PAX = 12;
@@ -43,6 +45,22 @@ export default function BookRide() {
   const [checking, setChecking] = useState(false);
   const [blocked, setBlocked] = useState<{ bookingId: string; ref: string } | null>(null);
   const [ban, setBan] = useState<number | null>(null);
+  // 103: show the live advance-deposit share, not a hardcoded 50%.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (params.fromId) setFromId(params.fromId);
@@ -200,7 +218,7 @@ export default function BookRide() {
 
         <View style={styles.body}>
           {/* Same-day rides leave whenever a boat is ready; a future date
-              takes one of the four fixed slots and pays 50% up front (020). */}
+              takes one of the four fixed slots and pays the policy deposit up front (020). */}
           <Text style={styles.sectionLabel}>SAILING DATE</Text>
           <SchedulePicker
             date={scheduledDate}
@@ -242,7 +260,7 @@ export default function BookRide() {
             <Text style={styles.fareNote} numberOfLines={2}>
               {fare === null
                 ? 'Pick both ports'
-                : `₱${route?.baseFare ?? 0} per passenger · ${count} ${count === 1 ? 'passenger' : 'passengers'}${advance ? ' · 50% GCash downpayment' : ' · discounts on board'}`}
+                : `₱${route?.baseFare ?? 0} per passenger · ${count} ${count === 1 ? 'passenger' : 'passengers'}${advance ? ` · ${Math.round(policy.depositPct * 100)}% GCash downpayment` : ' · discounts on board'}`}
             </Text>
           </View>
           <Text style={[styles.fareValue, fare === null && styles.fareValueEmpty]} numberOfLines={1}>

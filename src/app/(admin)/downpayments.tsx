@@ -10,7 +10,8 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/States';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import {
-  DEFAULT_COMMISSION_RATE, getCommissionRate, setCommissionRate,
+  DEFAULT_COMMISSION_RATE, getAdvancePaymentPolicy, getCommissionRate,
+  setAdvancePaymentPolicy, setCommissionRate,
 } from '@/services/app-settings.service';
 import { friendlyError } from '@/services/booking.service';
 import { docPublicUrl } from '@/services/documents.service';
@@ -24,6 +25,7 @@ import {
   requestPayout,
 } from '@/services/downpayment.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 const FILTERS = [
   { key: 'pending', label: 'Pending' },
@@ -107,10 +109,27 @@ export default function AdminDownpaymentsScreen() {
   // 096: commission rate, edited here and snapshotted onto each payout.
   const [rate, setRate] = useState(DEFAULT_COMMISSION_RATE);
   const [rateBusy, setRateBusy] = useState(false);
+  // 103: advance-booking deposit share + refund cutoff.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  const [policyBusy, setPolicyBusy] = useState(false);
 
   useEffect(() => {
     getCommissionRate().then(setRate).catch(() => {});
+    getAdvancePaymentPolicy().then(setPolicy).catch(() => {});
   }, []);
+
+  async function savePolicy(depositPct: number, cutoffHours: number) {
+    if (policyBusy) return;
+    setPolicyBusy(true);
+    setActionError(null);
+    try {
+      await setAdvancePaymentPolicy(depositPct, cutoffHours);
+      setPolicy({ depositPct, cutoffHours });
+    } catch (e) {
+      setActionError(friendlyError(e));
+    }
+    setPolicyBusy(false);
+  }
 
   async function saveRate(next: number) {
     if (rateBusy) return;
@@ -345,6 +364,68 @@ export default function AdminDownpaymentsScreen() {
           </View>
         </View>
 
+        {/* 103 — the one advance-booking policy: deposit share + refund
+            cutoff. The trigger enforces the amount; this sets the numbers. */}
+        <View style={styles.commissionCard}>
+          <View style={styles.commissionHead}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.stepsTitle}>ADVANCE BOOKING POLICY</Text>
+              <Text style={styles.stepsText}>
+                {Math.round(policy.depositPct * 100)}% deposit, refundable in full until{' '}
+                {policy.cutoffHours}h before sailing. Inside the cutoff or on a no-show the
+                deposit is forfeited. Same-day bookings pay no deposit.
+              </Text>
+            </View>
+            <Text style={styles.commissionValue}>
+              {Math.round(policy.depositPct * 100)}% · {policy.cutoffHours}h
+            </Text>
+          </View>
+          <Text style={styles.policyRowLabel}>DEPOSIT SHARE</Text>
+          <View style={styles.commissionRow}>
+            {[10, 20, 30, 40, 50].map((pct) => (
+              <Pressable
+                key={pct}
+                onPress={() => void savePolicy(pct / 100, policy.cutoffHours)}
+                disabled={policyBusy}
+                style={[
+                  styles.rateChip,
+                  Math.round(policy.depositPct * 100) === pct && styles.rateChipOn,
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: Math.round(policy.depositPct * 100) === pct }}
+              >
+                <Text
+                  style={[
+                    styles.rateText,
+                    Math.round(policy.depositPct * 100) === pct && styles.rateTextOn,
+                  ]}
+                >
+                  {pct}%
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.policyRowLabel}>REFUND CUTOFF</Text>
+          <View style={styles.commissionRow}>
+            {[12, 24, 48, 72].map((hours) => (
+              <Pressable
+                key={hours}
+                onPress={() => void savePolicy(policy.depositPct, hours)}
+                disabled={policyBusy}
+                style={[styles.rateChip, policy.cutoffHours === hours && styles.rateChipOn]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: policy.cutoffHours === hours }}
+              >
+                <Text
+                  style={[styles.rateText, policy.cutoffHours === hours && styles.rateTextOn]}
+                >
+                  {hours}h
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
         {!!actionError && (
           <View style={styles.banner}>
             <Text style={styles.bannerText}>{actionError}</Text>
@@ -390,6 +471,15 @@ export default function AdminDownpaymentsScreen() {
                   {payoutLabel(row)}
                 </Text>
               )}
+              {row.forfeitedAt ? (
+                <Text style={styles.cardPayout} numberOfLines={2}>
+                  Deposit forfeited{row.forfeitReason ? ` — ${row.forfeitReason}` : ''}
+                </Text>
+              ) : row.refundDue != null && row.refundDue > 0 ? (
+                <Text style={styles.cardPayout} numberOfLines={2}>
+                  Refund due ₱{row.refundDue}
+                </Text>
+              ) : null}
               <View style={styles.cardBottom}>
                 <Text style={styles.cardRef} numberOfLines={1}>
                   {row.proofUrl ? 'GCash receipt attached — open to verify' : 'No receipt attached'}
@@ -463,6 +553,16 @@ export default function AdminDownpaymentsScreen() {
             {detail?.gatewayPayoutRef && (
               <Text style={styles.modalSub}>Payout ref: {detail.gatewayPayoutRef}</Text>
             )}
+            {detail?.forfeitedAt ? (
+              <Text style={styles.modalSub}>
+                Deposit forfeited{detail.forfeitReason ? ` — ${detail.forfeitReason}` : ''}. No
+                refund is owed.
+              </Text>
+            ) : detail?.refundDue != null && detail.refundDue > 0 ? (
+              <Text style={styles.modalSub}>
+                Refund due ₱{detail.refundDue} — the passenger cancelled before the cutoff.
+              </Text>
+            ) : null}
 
             {proofUrl && !proofFailed ? (
               <Image
@@ -536,13 +636,13 @@ export default function AdminDownpaymentsScreen() {
                   variant="secondary"
                   onPress={() => void doRefund(detail)}
                   loading={busyId === detail.downpaymentId}
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || !!detail.forfeitedAt}
                   style={styles.modalBtn}
                 />
               </>
             ) : detail && rowState(detail) === 'due' ? (
               <View style={styles.releaseBox}>
-                <Text style={styles.releaseTitle}>RELEASE THE HELD 50%</Text>
+                <Text style={styles.releaseTitle}>RELEASE THE HELD DOWNPAYMENT</Text>
                 <Text style={styles.releaseWho}>
                   {detail.operatorName ?? 'The bangkero'} completed this trip. Send ₱{due.net}
                   {due.commission != null ? ` (₱${detail.amount} held − ₱${due.commission} commission)` : ''}{' '}
@@ -710,6 +810,11 @@ const styles = StyleSheet.create({
   rateChipOn: { backgroundColor: colors.primaryTint, borderColor: colors.primary },
   rateText: { color: colors.textSecondary, fontSize: 13, fontWeight: '600' },
   rateTextOn: { color: colors.primary },
+  policyRowLabel: {
+    ...typography.label,
+    color: colors.textMuted,
+    marginTop: spacing.md,
+  },
 
   card: {
     backgroundColor: colors.surface,

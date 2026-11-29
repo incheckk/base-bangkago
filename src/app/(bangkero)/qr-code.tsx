@@ -59,17 +59,28 @@ export default function GcashQrScreen() {
   }
 
   async function doUpload(source: 'camera' | 'gallery') {
-    if (!uid) return;
+    if (!uid) {
+      console.log('Early return triggered: authenticated user id is missing');
+      return;
+    }
     try {
       setError(null);
       const base64 = await pickImageBase64(source);
-      if (!base64) return;
+      if (!base64) {
+        console.log('Early return triggered: image selection was canceled');
+        return;
+      }
       setBusy(true);
-      setOverride(await saveGcashQr(uid, base64));
+      const savedPath = await saveGcashQr(uid, base64);
+      setOverride(savedPath);
     } catch (e) {
-      setError(friendlyError(e));
+      console.error('FATAL QR UPLOAD FAILED:', e);
+      const message = friendlyError(e);
+      setError(message);
+      Alert.alert('QR Upload Failed', message);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function doRemove() {

@@ -81,7 +81,7 @@ export default function AdminGcashQrScreen() {
       <AdminScreenHeader eyebrow="PAYMENTS" title="GCash QR" />
       <View style={styles.scroll}>
         <Text style={styles.hint}>
-          Passengers pay their 50% downpayment for island hops and boat rentals to this QR.
+          Passengers pay their advance-booking downpayment for island hops and boat rentals to this QR.
           Upload a clear screenshot of the GCash account that should hold the escrow —
           you can change it anytime.
         </Text>

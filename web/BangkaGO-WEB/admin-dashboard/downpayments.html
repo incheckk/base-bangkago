@@ -25,6 +25,29 @@
             <span class="muted-note">Confirm GCash downpayments before trips are released to bangkeros</span>
           </div>
 
+          <!-- 103: one advance-booking policy for app + web -->
+          <div class="border rounded-3 p-3 mb-3" id="policyCard">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h6 class="mb-0"><i class="bi bi-sliders me-1"></i>Advance booking policy</h6>
+              <span class="muted-note" id="policyStatus">Loading…</span>
+            </div>
+            <div class="row g-3">
+              <div class="col-lg-6">
+                <div class="small fw-semibold mb-1">Deposit <span id="policyDepositValue">—</span></div>
+                <div class="d-flex flex-wrap gap-2" id="policyPctChips"></div>
+              </div>
+              <div class="col-lg-6">
+                <div class="small fw-semibold mb-1">Refund cutoff <span id="policyCutoffValue">—</span></div>
+                <div class="d-flex flex-wrap gap-2" id="policyCutoffChips"></div>
+              </div>
+            </div>
+            <div class="form-text mt-2">
+              Applies to new advance bookings only; a filed downpayment keeps its amount.
+              Same-day trips take no deposit; rentals always take one.
+            </div>
+            <div class="alert alert-warning mt-2 mb-0 d-none" id="policyWarning"></div>
+          </div>
+
           <!-- Numbered checklist the money check happens against -->
           <div class="alert alert-primary">
             <h6 class="alert-heading mb-2"><i class="bi bi-list-ol me-1"></i>How to confirm this downpayment</h6>
@@ -44,7 +67,7 @@
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
                 <option value="refunded">Refunded</option>
-                <option value="">All Status</option>
+                <option value="" selected>All Status</option>
               </select>
             </div>
             <div class="col-md-3">
@@ -58,10 +81,13 @@
                 <tr>
                   <th>Payer</th>
                   <th>Trip / Rental</th>
-                  <th>Amount</th>
+                  <th aria-sort="ascending">
+                    Amount <i class="bi bi-arrow-up-short" aria-hidden="true"></i>
+                  </th>
                   <th>Receipt</th>
                   <th>Filed</th>
                   <th>Status</th>
+                  <th>Refund / Forfeit</th>
                   <th>Payout</th>
                   <th style="min-width: 150px;">Action</th>
                 </tr>
@@ -79,6 +105,33 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- ENTRY CONFIRMATION -->
+  <div class="modal fade" id="continueDownpaymentsModal" tabindex="-1"
+    aria-labelledby="continueDownpaymentsTitle" aria-describedby="continueDownpaymentsMessage"
+    aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="continueDownpaymentsTitle">Continue to Downpayments?</h5>
+        </div>
+        <div class="modal-body" id="continueDownpaymentsMessage">
+          Before approving, compare the receipt Ref No., amount, and date with your GCash
+          Transactions, then confirm the money reached the Admin GCash account. Reject invalid
+          receipts with a reason; refund only when the payment must be returned.
+          <p class="mb-0 mt-3 fw-semibold">Do you want to continue?</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" id="continueDownpaymentsNo">
+            No
+          </button>
+          <button type="button" class="btn btn-bangkago" id="continueDownpaymentsYes">
+            Yes, continue
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- REVIEW DECISION MODAL -->
@@ -99,6 +152,9 @@
           <div class="summary-box mb-2"><strong>Filed:</strong> <span id="mFiled">-</span></div>
           <div class="summary-box mb-2"><strong>Reviewed:</strong> <span id="mReviewed">-</span></div>
           <div class="summary-box mb-2"><strong>GCash ref:</strong> <span id="mRef">-</span></div>
+          <div class="summary-box mb-2"><strong>Refund due:</strong> <span id="mRefundDue">-</span></div>
+          <div class="summary-box mb-2"><strong>Forfeited:</strong> <span id="mForfeited">-</span></div>
+          <div class="summary-box mb-2"><strong>Released:</strong> <span id="mReleased">-</span></div>
           <div class="summary-box mb-0"><strong>Commission / payout:</strong> <span id="mPayout">-</span></div>
 
           <div class="alert alert-warning mt-3 mb-0 d-none" id="mWarning"></div>
@@ -109,6 +165,44 @@
               placeholder="e.g. Ref No. not found in GCash"></textarea>
             <div class="form-text">
               The booking stays open and payable — the passenger reads this and sends a new receipt.
+            </div>
+          </div>
+
+          <div class="mt-3 d-none" id="mReleaseBox">
+            <div class="summary-box">
+              <h6 class="mb-2"><i class="bi bi-cash-coin me-1"></i>Release payout</h6>
+              <div class="small mb-2">
+                Held <strong id="mReleaseHeld">-</strong> ·
+                Commission <strong id="mReleaseCommission">-</strong> ·
+                Net to release <strong id="mReleaseNet">-</strong>
+              </div>
+              <div class="row g-2">
+                <div class="col-md-4">
+                  <label class="form-label small fw-semibold" for="mReleaseMethod">Payout method</label>
+                  <select id="mReleaseMethod" class="form-select form-select-sm">
+                    <option value="gcash">GCash</option>
+                    <option value="cash">Cash</option>
+                  </select>
+                </div>
+                <div class="col-md-8">
+                  <label class="form-label small fw-semibold" for="mReleaseRef">Payout reference (optional)</label>
+                  <input id="mReleaseRef" class="form-control form-control-sm" placeholder="GCash ref no.">
+                </div>
+              </div>
+              <div id="mReleaseQrWrap" class="mt-2 d-none">
+                <div class="small text-muted mb-1">Operator GCash QR</div>
+                <img id="mReleaseQr" class="dp-receipt" style="max-height:180px;" alt="Operator GCash QR">
+                <div id="mReleaseQrUnavailable" class="border rounded-3 bg-light text-muted text-center p-3 d-none">
+                  QR not available
+                </div>
+              </div>
+              <div id="mReleaseQrWarning" class="alert alert-danger py-2 mt-2 mb-0 d-none">
+                Warning: GCash QR is missing. Proceed only if you have the GCash number manually.
+              </div>
+              <div id="mReleaseHint" class="form-text mt-2"></div>
+              <button type="button" class="btn btn-bangkago btn-sm mt-2" id="mReleaseBtn">
+                <i class="bi bi-send me-1"></i>Release Payout
+              </button>
             </div>
           </div>
 
@@ -167,6 +261,8 @@
     let downpayments = [];
     let selectedDownpaymentId = null;
     let deepLinkHandled = false;
+    let continueToDownpayments = false;
+    let downpaymentsRefreshTimer = null;
 
     const dpBody = document.getElementById('dpBody');
     const dpSearch = document.getElementById('dpSearch');
@@ -181,7 +277,37 @@
     const mRejectBtn = document.getElementById('mRejectBtn');
     const mRejectBox = document.getElementById('mRejectBox');
     const mRejectReason = document.getElementById('mRejectReason');
+    const continueDownpaymentsModal = new bootstrap.Modal(
+      document.getElementById('continueDownpaymentsModal'),
+      { backdrop: 'static', keyboard: false }
+    );
     let photoRequestId = 0;
+    let commissionRate = 0.07;
+    let advancePolicy = { installed: false, depositPct: 0.5, cutoffHours: 24 };
+    let policySaving = false;
+
+    const mReleaseBox = document.getElementById('mReleaseBox');
+    const mReleaseBtn = document.getElementById('mReleaseBtn');
+    const mReleaseMethod = document.getElementById('mReleaseMethod');
+    const mReleaseRef = document.getElementById('mReleaseRef');
+    const mReleaseQrWrap = document.getElementById('mReleaseQrWrap');
+    const mReleaseQr = document.getElementById('mReleaseQr');
+    const mReleaseQrUnavailable = document.getElementById('mReleaseQrUnavailable');
+    const mReleaseQrWarning = document.getElementById('mReleaseQrWarning');
+    const mReleaseHint = document.getElementById('mReleaseHint');
+    const mReleaseHeld = document.getElementById('mReleaseHeld');
+    const mReleaseCommission = document.getElementById('mReleaseCommission');
+    const mReleaseNet = document.getElementById('mReleaseNet');
+
+    mReleaseQr.addEventListener('error', () => {
+      mReleaseQr.dataset.failed = 'true';
+      mReleaseQr.classList.add('d-none');
+      mReleaseQrUnavailable.classList.remove('d-none');
+      if (mReleaseMethod.value === 'gcash') {
+        mReleaseQrWarning.classList.remove('d-none');
+        mReleaseBtn.disabled = false;
+      }
+    });
 
     function peso(n){ return `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`; }
 
@@ -198,8 +324,13 @@
         : 'Awaiting review';
     }
 
-    // 096 — the gateway's payout leg, beside the escrow state.
+    // 096/097 — the gateway's payout leg, plus the manual release ledger.
+    // A manual release does not write payout_status; it stamps released_at.
     function payoutLabel(d){
+      if (d.releasedAt) {
+        const method = d.payoutMethod ? d.payoutMethod.toUpperCase() : 'PAYOUT';
+        return `Released · ${method}${d.payoutRef ? ' · ' + d.payoutRef : ''}`;
+      }
       if (!d.payoutStatus) return '—';
       if (d.payoutStatus === 'paid') return d.payoutRef ? `Paid · ${d.payoutRef}` : 'Paid';
       if (d.payoutStatus === 'processing') return 'Sending…';
@@ -273,15 +404,67 @@
       }[status] || status || '—';
     }
 
+    function isBoatRentalDownpayment(d){
+      return Boolean(d?.boat_rental_id ?? d?.boatRentalId);
+    }
+
+    function downpaymentTitle(d){
+      if (isBoatRentalDownpayment(d)) return 'Boat Rental';
+      const booking = d?.bookings ?? d?.booking ?? null;
+      const serviceType = d?.serviceType ?? booking?.service_type;
+      const packageName = d?.packageName ?? booking?.island_packages?.package_name;
+      const route = d?.serviceLabel
+        || (booking
+          ? `${booking.from_port_name ?? '—'} → ${booking.to_port_name ?? '—'}`
+          : '');
+      if (serviceType === 'island_hopping') {
+        return `Island Hopping · ${packageName || route || d?.label || 'Unknown'}`;
+      }
+      return `Booking ${booking?.ref ?? d?.label ?? 'Unknown'}`;
+    }
+
+    function downpaymentTargetStatus(d){
+      if (isBoatRentalDownpayment(d)) {
+        const rental = d?.boat_rentals ?? d?.boatRental ?? null;
+        return rental?.status ?? d?.rentalStatus ?? d?.targetStatus ?? 'Unknown';
+      }
+      const booking = d?.bookings ?? d?.booking ?? null;
+      return booking?.trip_stat ?? d?.targetStatus ?? 'Unknown';
+    }
+
+    function downpaymentAmount(d){
+      if (d?.amount != null) return Number(d.amount);
+      if (isBoatRentalDownpayment(d)) {
+        const rental = d?.boat_rentals ?? d?.boatRental ?? null;
+        return Number(rental?.total_price ?? 0);
+      }
+      const booking = d?.bookings ?? d?.booking ?? null;
+      return Number(booking?.total_price ?? 0);
+    }
+
+    function downpaymentDetail(d){
+      const booking = d?.bookings ?? d?.booking ?? null;
+      return (d?.serviceType ?? booking?.service_type) === 'island_hopping'
+        && !(d?.packageName ?? booking?.island_packages?.package_name)
+        ? ''
+        : d?.serviceLabel || '';
+    }
+
     // An approved or pending escrow row on a cancelled trip is money the
     // admin still owes back. Surface it before it is lost in the list.
     function targetWarning(d){
+      const targetStatus = downpaymentTargetStatus(d);
+      if (d.forfeitedAt) {
+        return 'Deposit forfeited' + (d.forfeitReason ? ': ' + d.forfeitReason : '') +
+          ' — no refund is due.';
+      }
       if (d.status === 'rejected') {
         return 'Receipt rejected' + (d.rejectReason ? ': ' + d.rejectReason : '') +
           ' — no money accepted, passenger must pay again.';
       }
-      if (d.targetStatus === 'cancelled' && (d.status === 'pending' || d.status === 'approved')) {
-        return (d.boatRentalId ? 'Rental' : 'Trip') + ' cancelled — refund due';
+      if (targetStatus === 'cancelled' && (d.status === 'pending' || d.status === 'approved')) {
+        return (d.boatRentalId ? 'Rental' : 'Trip') + ' cancelled — refund due' +
+          (d.refundDue != null ? ' ' + peso(d.refundDue) : '');
       }
       return '';
     }
@@ -290,35 +473,67 @@
       const q = dpSearch.value.toLowerCase().trim();
       const s = dpStatusFilter.value;
       const rows = downpayments.filter(d => {
+        if (!d) return false;
         const hay = `${payerName(d)} ${d.label || ''} ${d.serviceLabel || ''} ${targetStatusLabel(d.targetStatus)}`.toLowerCase();
         return (!s || d.status === s) && (!q || hay.includes(q));
+      });
+      rows.sort((a, b) => {
+        const aCreatedAt = Date.parse(a.createdAt || '');
+        const bCreatedAt = Date.parse(b.createdAt || '');
+        return (Number.isFinite(bCreatedAt) ? bCreatedAt : 0)
+          - (Number.isFinite(aCreatedAt) ? aCreatedAt : 0);
       });
       render(rows);
     }
 
     function render(rows){
       if (!rows.length) {
-        dpBody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No downpayments match.</td></tr>';
+        dpBody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">No downpayments match.</td></tr>';
         return;
       }
-      dpBody.innerHTML = rows.map(d => {
-        const label = d.bookingId ? `Booking ${d.label}` : `Rental · ${d.label}`;
+      dpBody.innerHTML = rows.map(row => {
+        const isRental = Boolean(row?.boat_rental_id ?? row?.boatRentalId);
+        const rental = isRental ? (row?.boat_rentals ?? row?.boatRental ?? null) : null;
+        const booking = isRental ? null : (row?.bookings ?? row?.booking ?? null);
+        const tableRow = Object.assign({}, row, {
+          boatRentalId: isRental ? (row?.boat_rental_id ?? row?.boatRentalId) : null,
+          bookingId: isRental ? null : (row?.booking_id ?? row?.bookingId ?? null),
+          rentalStatus: rental?.status ?? row?.rentalStatus ?? null,
+          targetStatus: isRental
+            ? rental?.status ?? row?.rentalStatus ?? row?.targetStatus ?? 'Unknown'
+            : booking?.trip_stat ?? row?.targetStatus ?? 'Unknown',
+          amount: Number(row?.amount ?? (isRental ? rental?.total_price : booking?.total_price) ?? 0)
+        });
+        const d = tableRow;
+        const label = isRental
+          ? '<strong>Boat Rental</strong>'
+          : esc(downpaymentTitle(d));
+        const detail = downpaymentDetail(d);
         const warning = targetWarning(d);
         return `
           <tr>
             <td>${esc(payerName(d))}</td>
             <td>
-              ${esc(label)}
-              <div class="small text-muted">${esc(d.serviceLabel || '')}</div>
-              <div class="small text-muted">Target: ${esc(targetStatusLabel(d.targetStatus))}</div>
+              ${label}
+              ${detail ? `<div class="small text-muted">${esc(detail)}</div>` : ''}
+              <div class="small text-muted">Target: ${esc(targetStatusLabel(downpaymentTargetStatus(d)))}</div>
               ${warning ? `<div class="small text-danger">${esc(warning)}</div>` : ''}
             </td>
-            <td>${peso(d.amount)}</td>
+            <td>${peso(downpaymentAmount(d))}</td>
             <td>${d.proofUrl
               ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="openReceipt('${d.downpaymentId}')" aria-label="View receipt photo for ${esc(payerName(d))}"><i class="bi bi-image me-1"></i>View photo</button>`
               : '<span class="badge text-bg-danger">Missing</span>'}</td>
             <td>${esc(shortDate(d.createdAt))}</td>
             <td><span class="badge ${dpBadge(d.status)}">${esc(dpStatusLabel(d.status))}</span></td>
+            <td class="small">
+              ${d.forfeitedAt
+                ? `<span class="badge text-bg-danger">Forfeited</span>
+                   <div class="text-muted">${esc(shortDateTime(d.forfeitedAt))}</div>
+                   ${d.forfeitReason ? `<div class="text-danger">${esc(d.forfeitReason)}</div>` : ''}`
+                : d.refundDue != null
+                  ? `<span class="fw-semibold text-danger">Refund due ${peso(d.refundDue)}</span>`
+                  : '—'}
+            </td>
             <td class="small">
               ${esc(payoutLabel(d))}
               ${d.commissionAmount != null
@@ -338,39 +553,53 @@
       }).join('');
     }
 
+    // The proof is stored as a path inside the public `docs` bucket. Build
+    // the public object URL directly; a signed URL adds a needless auth/RLS
+    // failure path for a bucket that is already public.
+    function publicDocsUrl(fileUrl){
+      const raw = String(fileUrl || '').trim();
+      if (/^https?:\/\//i.test(raw)) return raw;
+      const path = raw.replace(/^\/+/, '').replace(/^docs\//i, '');
+      if (!path) throw new Error('Empty docs path');
+      const client = window.bangkagoServices.getClient();
+      if (!client) throw new Error('No Supabase client');
+      return client.storage.from('docs').getPublicUrl(path).data.publicUrl;
+    }
+
     async function renderReceipt(box, proofUrl, requestId){
       box.innerHTML = '<div class="text-muted py-5"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading receipt...</div>';
 
-      const client = window.bangkagoServices.getClient();
-      let receiptUrl = proofUrl;
-      const isFullUrl = /^https?:\/\//i.test(proofUrl);
-      if (!isFullUrl) {
-        const { data: signed, error } = await client.storage.from('docs').createSignedUrl(proofUrl, 3600);
-        if (!error && signed?.signedUrl) {
-          receiptUrl = signed.signedUrl;
-        } else {
-          receiptUrl = client.storage.from('docs').getPublicUrl(proofUrl).data.publicUrl;
-        }
+      let receiptUrl;
+      try {
+        receiptUrl = publicDocsUrl(proofUrl);
+      } catch (e) {
+        box.innerHTML = '<div class="alert alert-warning mb-0">Receipt image could not be loaded. The file may be missing or unavailable.</div>';
+        return;
       }
       if (requestId !== photoRequestId) return;
 
-      const link = document.createElement('a');
-      link.className = 'dp-receipt-link';
-      link.href = receiptUrl;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      link.setAttribute('aria-label', 'Open full-size GCash receipt');
+      const url = new URL(receiptUrl, window.location.href);
+      if (!/\.(?:jpg|png)$/i.test(url.pathname)) {
+        url.searchParams.set('download', 'false');
+      }
 
       const image = document.createElement('img');
       image.className = 'dp-receipt';
       image.alt = 'GCash receipt';
-      image.src = receiptUrl;
+      image.setAttribute('style', 'max-width: 100%; max-height: 400px; object-fit: contain;');
+      const warning = document.createElement('div');
+      warning.className = 'alert alert-warning mb-0 d-none';
+      warning.textContent =
+        'Receipt could not be loaded. The file may be corrupted or missing. (Please ask the passenger to re-upload).';
       image.onerror = () => {
         if (requestId !== photoRequestId) return;
-        box.innerHTML = '<div class="alert alert-warning mb-0">Receipt image could not be loaded. The file may be missing or unavailable.</div>';
+        image.classList.add('d-none');
+        warning.classList.remove('d-none');
       };
-      link.appendChild(image);
-      box.replaceChildren(link);
+      image.src = url.toString();
+      const receiptContent = document.createElement('div');
+      receiptContent.append(image, warning);
+      box.replaceChildren(receiptContent);
     }
 
     window.openReceipt = function(downpaymentId){
@@ -392,13 +621,112 @@
       document.getElementById('receiptPhotoBox').replaceChildren();
     });
 
+    document.getElementById('continueDownpaymentsNo').addEventListener('click', () => {
+      window.location.replace('admin-dashboard.html');
+    });
+    document.getElementById('continueDownpaymentsYes').addEventListener('click', () => {
+      if (continueToDownpayments) return;
+      continueToDownpayments = true;
+      continueDownpaymentsModal.hide();
+      void loadDownpayments();
+      startDownpaymentsPolling();
+    });
+
     function applyReviewState(d){
       const pending = d.status === 'pending';
       const refundable = d.status === 'pending' || d.status === 'approved';
       mApproveBtn.disabled = !pending || d.targetStatus === 'cancelled';
-      mRefundBtn.disabled = !refundable;
+      mRefundBtn.disabled = !refundable || !!d.releasedAt || !!d.forfeitedAt || d.status === 'refunded';
+      mRefundBtn.title = d.releasedAt
+        ? 'Already released to the bangkero'
+        : d.forfeitedAt
+          ? 'Deposit forfeited'
+          : d.status === 'refunded'
+            ? 'Already refunded'
+            : '';
       mRejectBtn.disabled = !pending;
+      mApproveBtn.classList.toggle('d-none', !pending);
+      mRejectBtn.classList.toggle('d-none', !pending);
     }
+
+    function updateReleaseState(d){
+      const eligible = d.status === 'approved'
+        && d.targetStatus === 'completed'
+        && !d.releasedAt;
+
+      mReleaseBox.classList.toggle('d-none', !eligible);
+      if (!eligible) return;
+
+      const fare = d.fare != null ? Number(d.fare) : Number(d.amount || 0) * 2;
+      const commission = Math.round(fare * commissionRate * 100) / 100;
+      const net = Math.round((Number(d.amount || 0) - commission) * 100) / 100;
+      mReleaseHeld.textContent = peso(d.amount);
+      mReleaseCommission.textContent = peso(commission);
+      mReleaseNet.textContent = peso(net);
+
+      mReleaseRef.value = '';
+      mReleaseMethod.value = 'gcash';
+      mReleaseQr.dataset.failed = 'false';
+      mReleaseQrWrap.classList.add('d-none');
+      mReleaseQr.removeAttribute('src');
+      mReleaseQrUnavailable.classList.add('d-none');
+      mReleaseQrWarning.classList.add('d-none');
+      mReleaseHint.textContent = '';
+      mReleaseBtn.disabled = false;
+      if (!d.operatorName) mReleaseHint.textContent = 'Operator name could not be resolved.';
+
+      updateReleaseMethod(d);
+    }
+
+    function updateReleaseMethod(d){
+      mReleaseHint.textContent = '';
+      if (mReleaseMethod.value === 'gcash') {
+        mReleaseRef.placeholder = 'GCash ref no.';
+        mReleaseQrWrap.classList.remove('d-none');
+        mReleaseQrWarning.classList.add('d-none');
+        const qrUnavailable = !d.operatorQrUrl || mReleaseQr.dataset.failed === 'true';
+        mReleaseQr.classList.toggle('d-none', qrUnavailable);
+        mReleaseQrUnavailable.classList.toggle('d-none', !qrUnavailable);
+        if (qrUnavailable) {
+          mReleaseQrWarning.classList.remove('d-none');
+        } else {
+          mReleaseQr.src = publicDocsUrl(d.operatorQrUrl);
+          mReleaseHint.textContent = d.operatorName
+            ? `GCash payout to ${d.operatorName}`
+            : 'GCash payout';
+        }
+        mReleaseBtn.disabled = false;
+      } else {
+        mReleaseRef.placeholder = 'Cash voucher / note';
+        mReleaseQrWrap.classList.add('d-none');
+        mReleaseQrWarning.classList.add('d-none');
+        mReleaseHint.textContent = d.operatorName
+          ? `Cash payout to ${d.operatorName}`
+          : 'Cash payout';
+        mReleaseBtn.disabled = false;
+      }
+    }
+
+    mReleaseMethod.addEventListener('change', () => {
+      const d = downpayments.find(x => x.downpaymentId === selectedDownpaymentId);
+      if (d) updateReleaseMethod(d);
+    });
+
+    mReleaseBtn.addEventListener('click', async () => {
+      const d = downpayments.find(x => x.downpaymentId === selectedDownpaymentId);
+      if (!d) return;
+      if (!confirm(`Release ${peso(d.amount)} from this approved downpayment to ${d.operatorName || 'the operator'} via ${mReleaseMethod.value === 'gcash' ? 'GCash' : 'cash'}?`)) return;
+
+      mReleaseBtn.disabled = true;
+      try {
+        await window.bangkagoPayments.releaseDownpayment(d, mReleaseMethod.value, mReleaseRef.value);
+        dpModal.hide();
+        await loadDownpayments();
+      } catch(e) {
+        alert('Error: ' + e.message);
+        mReleaseBtn.disabled = false;
+      }
+    });
 
     window.openReview = function(downpaymentId){
       const d = downpayments.find(x => x.downpaymentId === downpaymentId);
@@ -406,9 +734,9 @@
       selectedDownpaymentId = d.downpaymentId;
 
       document.getElementById('mPayer').textContent = payerName(d);
-      document.getElementById('mLabel').textContent = d.bookingId ? `Booking ${d.label}` : `Rental · ${d.label}`;
+      document.getElementById('mLabel').textContent = downpaymentTitle(d);
       document.getElementById('mService').textContent = d.serviceLabel || '—';
-      document.getElementById('mTarget').textContent = targetStatusLabel(d.targetStatus);
+      document.getElementById('mTarget').textContent = targetStatusLabel(downpaymentTargetStatus(d));
       document.getElementById('mAmount').textContent = peso(d.amount);
       document.getElementById('mStatus').textContent = dpStatusLabel(d.status);
       document.getElementById('mFiled').textContent = shortDateTime(d.createdAt);
@@ -417,6 +745,13 @@
       document.getElementById('mPayout').textContent = d.commissionAmount == null
         ? payoutLabel(d)
         : `Commission ${peso(d.commissionAmount)} of the ${peso(d.amount + d.commissionAmount)} fare · ${payoutLabel(d)}`;
+      document.getElementById('mRefundDue').textContent = d.refundDue != null ? peso(d.refundDue) : 'None';
+      document.getElementById('mForfeited').textContent = d.forfeitedAt
+        ? `${shortDateTime(d.forfeitedAt)}${d.forfeitReason ? ' — ' + d.forfeitReason : ''}`
+        : 'No';
+      document.getElementById('mReleased').textContent = d.releasedAt
+        ? `${shortDateTime(d.releasedAt)} · ${d.payoutMethod ? d.payoutMethod.toUpperCase() : 'Payout'}${d.payoutRef ? ' · ' + d.payoutRef : ''}`
+        : 'Not released';
 
       const warning = targetWarning(d);
       const warningBox = document.getElementById('mWarning');
@@ -424,6 +759,7 @@
       warningBox.classList.toggle('d-none', !warning);
 
       applyReviewState(d);
+      updateReleaseState(d);
       // 097: the reject reason box starts closed and empty for every row.
       mRejectBox.classList.add('d-none');
       mRejectReason.value = '';
@@ -479,8 +815,86 @@
     dpSearch.addEventListener('input', runFilter);
     dpStatusFilter.addEventListener('change', runFilter);
 
-    async function loadDownpayments() {
-      showLoading(true);
+    function renderPolicy(){
+      const pctBox = document.getElementById('policyPctChips');
+      const cutoffBox = document.getElementById('policyCutoffChips');
+      document.getElementById('policyDepositValue').textContent =
+        `${Math.round(advancePolicy.depositPct * 100)}%`;
+      document.getElementById('policyCutoffValue').textContent =
+        `${advancePolicy.cutoffHours}h`;
+
+      pctBox.innerHTML = [10, 20, 30, 40, 50].map(pct => {
+        const active = Math.round(advancePolicy.depositPct * 100) === pct;
+        return `<button type="button" class="btn btn-sm ${active ? 'btn-bangkago' : 'btn-outline-primary'}"
+          data-pct="${pct / 100}" ${policySaving ? 'disabled' : ''}>${pct}%</button>`;
+      }).join('');
+      cutoffBox.innerHTML = [12, 24, 48, 72].map(hours => {
+        const active = advancePolicy.cutoffHours === hours;
+        return `<button type="button" class="btn btn-sm ${active ? 'btn-bangkago' : 'btn-outline-primary'}"
+          data-hours="${hours}" ${policySaving ? 'disabled' : ''}>${hours}h</button>`;
+      }).join('');
+
+      pctBox.querySelectorAll('[data-pct]').forEach(btn => {
+        btn.addEventListener('click', () => savePolicy(
+          Number(btn.dataset.pct),
+          advancePolicy.cutoffHours
+        ));
+      });
+      cutoffBox.querySelectorAll('[data-hours]').forEach(btn => {
+        btn.addEventListener('click', () => savePolicy(
+          advancePolicy.depositPct,
+          Number(btn.dataset.hours)
+        ));
+      });
+    }
+
+    async function savePolicy(pct, hours){
+      if (policySaving) return;
+      policySaving = true;
+      document.getElementById('policyStatus').textContent = 'Saving…';
+      renderPolicy();
+      try {
+        await window.bangkagoPayments.setAdvancePaymentPolicy(pct, hours);
+        advancePolicy = {
+          installed: true,
+          depositPct: pct,
+          cutoffHours: hours
+        };
+        document.getElementById('policyStatus').textContent = 'Saved';
+      } catch(e) {
+        document.getElementById('policyStatus').textContent = 'Save failed';
+        alert('Error: ' + e.message);
+      } finally {
+        policySaving = false;
+        renderPolicy();
+      }
+    }
+
+    async function loadPaymentSettings(){
+      try {
+        commissionRate = await window.bangkagoPayments.getCommissionRate();
+      } catch(e) {
+        console.error('Failed to load commission rate:', e);
+      }
+      try {
+        advancePolicy = await window.bangkagoPayments.getAdvancePaymentPolicy();
+        document.getElementById('policyStatus').textContent = advancePolicy.installed
+          ? 'Active'
+          : 'Fallback values';
+        const warning = document.getElementById('policyWarning');
+        warning.classList.toggle('d-none', advancePolicy.installed);
+        if (!advancePolicy.installed) {
+          warning.textContent = 'Migration 103 is not installed. Changes use a fallback until the migration is applied.';
+        }
+      } catch(e) {
+        document.getElementById('policyStatus').textContent = 'Unavailable';
+        console.error('Failed to load advance policy:', e);
+      }
+      renderPolicy();
+    }
+
+    async function loadDownpayments(backgroundRefresh) {
+      if (!backgroundRefresh) showLoading(true);
       try {
         downpayments = await window.bangkagoPayments.listDownpayments({ limit: 500 });
         showLoading(false);
@@ -498,22 +912,44 @@
         }
       } catch(e) {
         console.error(e);
-        showError('Failed to load downpayments: ' + e.message);
+        if (!backgroundRefresh) showError('Failed to load downpayments: ' + e.message);
       }
+    }
+
+    function refreshDownpayments() {
+      if (continueToDownpayments && document.visibilityState === 'visible') {
+        void loadDownpayments(true);
+      }
+    }
+
+    function startDownpaymentsPolling() {
+      if (downpaymentsRefreshTimer !== null) return;
+      downpaymentsRefreshTimer = window.setInterval(refreshDownpayments, 20000);
+    }
+
+    function stopDownpaymentsPolling() {
+      if (downpaymentsRefreshTimer === null) return;
+      window.clearInterval(downpaymentsRefreshTimer);
+      downpaymentsRefreshTimer = null;
     }
 
     // Real-time updates: escrow rows and the booking status shown beside them.
     ['downpayments', 'bookings', 'boat_rentals'].forEach(function(table) {
       window.bangkagoRealtime.subscribe(table, null, function() {
-        loadDownpayments();
+        refreshDownpayments();
       });
+    });
+    window.addEventListener('pagehide', stopDownpaymentsPolling);
+    window.addEventListener('pageshow', function() {
+      if (continueToDownpayments) startDownpaymentsPolling();
     });
 
     // Initial load — wait for auth guard to complete and session to restore
     (async function () {
       try {
         await window.bangkagoAuthReady;
-        await loadDownpayments();
+        void loadPaymentSettings();
+        continueDownpaymentsModal.show();
       } catch (e) {
         console.error('Auth guard failed:', e);
         // Never auto-redirect from here: the guard already distinguishes

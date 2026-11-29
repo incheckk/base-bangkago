@@ -9,7 +9,7 @@ import { supabase } from './supabase';
 // Boat rentals (migration 016). A rental is a charter request against
 // one verified operator's boat: pending → confirmed / cancelled,
 // then completed when the day is done. Money stays out of `payments`
-// entirely — 50% is filed as a downpayments escrow row (015, admin
+// entirely — the policy share is filed as a downpayments escrow row (015, admin
 // QR) and the remainder is collected IN PERSON at completion.
 //
 // Pricing (068): one flat whole-day price per boat, not hourly.

@@ -122,6 +122,22 @@ export async function pickImage(source: PickSource): Promise<string | null> {
   return (await launchPicker(source, false))?.uri ?? null;
 }
 
+export interface PickedImageWithBase64 {
+  uri: string;
+  base64: string;
+}
+
+export async function pickImageWithBase64(
+  source: PickSource
+): Promise<PickedImageWithBase64 | null> {
+  const asset = await launchPicker(source, true);
+  if (!asset) return null;
+  if (!asset.base64) {
+    throw new Error('That photo could not be read from this phone. Take a new photo.');
+  }
+  return { uri: asset.uri, base64: asset.base64 };
+}
+
 /**
  * JPEG bytes straight from the picker, for uploads. Never re-read the
  * picked file: that read comes back as the 14-byte text "File not found"
@@ -129,17 +145,15 @@ export async function pickImage(source: PickSource): Promise<string | null> {
  * is always JPEG.
  */
 export async function pickImageBase64(source: PickSource): Promise<string | null> {
-  const base64 = (await launchPicker(source, true))?.base64;
-  if (!base64) {
-    throw new Error('That photo could not be read from this phone. Take a new photo.');
-  }
-  return base64;
+  const image = await pickImageWithBase64(source);
+  if (!image) throw new Error('That photo could not be read from this phone. Take a new photo.');
+  return image.base64;
 }
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /** base64 → bytes (Hermes has no atob). */
-function base64ToBytes(b64: string): Uint8Array {
+export function base64ToBytes(b64: string): Uint8Array {
   const clean = b64.replace(/[^A-Za-z0-9+/]/g, '');
   const out = new Uint8Array((clean.length * 3) >> 2);
   let buffer = 0;
@@ -158,19 +172,47 @@ function base64ToBytes(b64: string): Uint8Array {
   return out.slice(0, o);
 }
 
-async function putImage(uid: string, name: string, base64: string): Promise<string> {
+async function putImage(
+  uid: string,
+  name: string,
+  base64: string,
+  logQrUpload = false
+): Promise<string> {
+  if (logQrUpload) console.log('1. Starting base64 conversion');
   const bytes = base64ToBytes(base64);
+  if (logQrUpload) console.log('2. Base64 conversion finished, creating ArrayBuffer');
   const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-  if (!jpeg && !png) {
+  const webp = bytes.length >= 12
+    && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  if (!jpeg && !png && !webp) {
+    if (logQrUpload) console.error('QR image validation failed: unsupported image data');
     throw new Error('That photo could not be read from this phone. Take a new photo.');
   }
-  const ext = png ? 'png' : 'jpg';
-  const path = `${uid}/${name}.${ext}`;
-  const { error } = await supabase.storage
-    .from('docs')
-    .upload(path, bytes, { contentType: png ? 'image/png' : 'image/jpeg', upsert: true });
-  if (error) throw error;
+  const fileExt = png ? 'png' : webp ? 'webp' : 'jpg';
+  const path = `${uid}/${name}.${fileExt}`;
+  const arrayBuffer = new Uint8Array(bytes).buffer;
+  let contentType = 'image/jpeg';
+  if (fileExt === 'png') contentType = 'image/png';
+  else if (fileExt === 'webp') contentType = 'image/webp';
+  if (logQrUpload) {
+    console.log('Uploading Bangkero GCash QR', {
+      filePath: path,
+      file: { size: bytes.byteLength, type: contentType, extension: fileExt },
+    });
+  }
+  if (logQrUpload) console.log('3. Starting Supabase upload');
+  try {
+    const { data, error } = await supabase.storage
+      .from('docs')
+      .upload(path, arrayBuffer, { contentType: contentType, upsert: true });
+    if (error) throw error;
+    if (logQrUpload) console.log('UPLOAD SUCCESS:', data);
+  } catch (error) {
+    if (logQrUpload) console.error('UPLOAD ERROR:', error);
+    throw error;
+  }
   return path;
 }
 
@@ -236,7 +278,7 @@ export function docPublicUrl(path: string | null | undefined): string | null {
 const QR_NAME = 'gcash-qr';
 
 export async function saveGcashQr(uid: string, base64: string): Promise<string> {
-  const path = await putImage(uid, QR_NAME, base64);
+  const path = await putImage(uid, QR_NAME, base64, true);
   const { error } = await supabase
     .from('bangkeros')
     .update({ gcash_qr_url: path, updated_at: new Date().toISOString() })

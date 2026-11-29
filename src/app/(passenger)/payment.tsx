@@ -16,7 +16,7 @@ import {
   attachDownpaymentProof, confirmSandboxCheckout, createDownpayment, getDownpaymentByBooking,
   startGatewayCheckout, uploadDownpaymentProof,
 } from '@/services/downpayment.service';
-import { pickImage } from '@/services/documents.service';
+import { pickImageWithBase64 } from '@/services/documents.service';
 import { createParcel, validateParcelItems } from '@/services/parcel.service';
 import { assignToBatch } from '@/services/parcel-batching.service';
 import { PARCEL_RATES } from '@/services/parcel-pricing.service';
@@ -151,10 +151,10 @@ export default function PaymentScreen() {
       ? params.destinationIsland
       : null;
 
-  // Package mode passes its 50% down/remainder split along.
+  // Package mode passes its deposit/remainder split along.
   const isPackage = !!params.packageId;
   // Escrow follows the DATE, not the product (020): a future sailing
-  // (package or plain ride) pays 50% to the admin's QR and stays hidden
+  // (package or plain ride) pays the deposit to the admin's QR and stays hidden
   // from bangkeros until the admin clears it. Same-day = pay onboard.
   const isAdvance = isAdvanceDate(params.scheduledDate);
   const isEscrow = isAdvance;
@@ -167,6 +167,7 @@ export default function PaymentScreen() {
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [qrLoaded, setQrLoaded] = useState(false);
   const [proofUri, setProofUri] = useState<string | null>(null);
+  const [proofBase64, setProofBase64] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
   // 097: the passenger can always fall back to GCash + receipt, and a
   // gateway checkout that died reuses the row it already filed.
@@ -207,8 +208,11 @@ export default function PaymentScreen() {
   async function chooseProof(source: 'camera' | 'gallery') {
     if (proofUploading) return;
     try {
-      const uri = await pickImage(source);
-      if (uri) setProofUri(uri);
+      const image = await pickImageWithBase64(source);
+      if (image) {
+        setProofUri(image.uri);
+        setProofBase64(image.base64);
+      }
     } catch (e) {
       setError(friendlyError(e));
     }
@@ -225,11 +229,12 @@ export default function PaymentScreen() {
   ): Promise<'approved' | 'pending' | 'blocked' | 'declined' | 'failed'> {
     let proofPath: string | null = null;
     if (manualRail) {
-      if (!proofUri) return 'failed';
+      if (!proofBase64) return 'failed';
       try {
         setProofUploading(true);
-        proofPath = await uploadDownpaymentProof(proofUri);
-      } catch {
+        proofPath = await uploadDownpaymentProof(proofBase64);
+      } catch (error) {
+        console.error('Passenger booking receipt upload failed:', error);
         return 'failed';
       } finally {
         setProofUploading(false);
@@ -255,7 +260,8 @@ export default function PaymentScreen() {
         // the payment now.
         await attachDownpaymentProof(rowId, '', proofPath);
       }
-    } catch {
+    } catch (error) {
+      console.error('Downpayment record save failed:', error);
       return 'failed';
     }
 
@@ -416,8 +422,8 @@ export default function PaymentScreen() {
       }
 
       // One payments row per booking, always (012 mark_paid semantics):
-      // escrow bookings record only the ONBOARD remainder — the 50%
-      // already "paid" lives in downpayments, not here. Post-booking
+      // escrow bookings record only the ONBOARD remainder — the deposit
+      // deposit already "paid" lives in downpayments, not here. Post-booking
       // writes never block the confirmation screen: the booking already
       // exists, and mark_paid upserts a missing row when the bangkero
       // collects fare.

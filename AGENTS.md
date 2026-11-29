@@ -41,7 +41,60 @@ gracefully. Don't mass-refactor hooks to silence warnings.
 
 **Rule: update this section in every push that changes project status.**
 
-<<<<<<< HEAD
+- **2026-11-29 — Advance-booking payment policy, one source of truth
+  (migration **103 PENDING — USER MUST RUN, after 101**; gates: tsc
+  clean, lint 0 errors / 138 known warnings, unit tests 80/80 (+9
+  advance-policy), edited web service and inline page scripts parse;
+  expo-doctor not re-run — nothing dependency-related).**
+  - **The policy is now written down and enforced in one place:** an
+    advance booking (a future Manila sailing date) pays a **deposit** —
+    default **50%** of the fare, admin-set **10–50%** — and the
+    remainder on board. The deposit is **fully refundable until 24 h
+    before sailing** (admin-set **1–168 h**); inside the cutoff, or on
+    a no-show, it is **forfeited**. **Same-day trips take no deposit**
+    (pay the fare onboard); **rentals always take one** (the charter
+    day's local midnight is the cutoff). The gateway still
+    auto-confirms; a manually uploaded GCash receipt still needs admin
+    review (020).
+  - **103 is the single source of truth:** `app_settings`
+    `advance_deposit_pct` / `advance_refund_cutoff_hours`, admin-only
+    `set_advance_payment_policy(pct, hours)` (validates 0.10–0.50 and
+    1–168), and helpers `advance_deposit_amount`, `advance_cutoff_hours`,
+    `advance_refund_due`, `advance_rental_refund_due`. `downpayments`
+    gains `refund_due`, `forfeited_at`, `forfeit_reason`.
+  - **The server refuses to be lied to:** a BEFORE INSERT/UPDATE
+    trigger re-prices a deposit to `round(fare × pct)` on insert (and
+    only when the amount itself is written, so approvals, refunds and
+    payout stamps never re-price a row after a policy change). The
+    advance test matches `isAdvanceDate` — `scheduled_date > today`
+    (Manila) — so a today-with-date booking pays nothing.
+    `cancel_own_booking`, `mark_no_show` and `mark_booker_absent` stamp
+    `refund_due` / `forfeited_at` / `forfeit_reason`; a new
+    `trg_boat_rentals_cancel_refund` does the same when a charter flips
+    to `cancelled`, because the app cancels rentals with a plain
+    status update.
+  - **One client mirror, every screen:** `utils/advance-policy.ts`
+    (`depositAmount`, `remainderAmount`, `sailingDateTime`,
+    `refundCutoffPassed`, `refundDue`, `advancePolicyCopy`) and the
+    shared `AdvancePaymentPolicyCard`. The passenger flow now reads
+    the live share instead of a hardcoded 50%: `payment`, `rental-form`,
+    `rental-payment`, `booking/[id]` (cancel/escape dialogs),
+    `my-rentals`, `booking-confirmed`, `fares-info`, `book-package`,
+    `book-ride` and the bangkero `charter/[id]` close-out. Admin →
+    Downpayments gains a deposit/cutoff editor and shows a forfeited
+    row or the refund owed; the web console reads the same two keys and
+    disables refund on a forfeited row. Static "50% downpayment"
+    marketing copy is now generic.
+  - **Next:** run **103** after 101, then smoke: book an advance trip
+    and confirm the deposit = `round(fare × pct)` on Payment and
+    Booking Confirmed; change the rate in Admin → Downpayments and
+    confirm a new booking follows it while an already-filed row does
+    not move; cancel outside the cutoff (refund due = full deposit) and
+    inside it / no-show (forfeited, refund disabled); book a same-day
+    trip (no deposit); cancel a charter outside and inside the cutoff;
+    open the web Downpayments page and confirm the policy alert, the
+    refund-due line and the forfeited guard.
+
 - **2026-11-26 — Admin web commission desk + Commission report (no
   migration; gates: unit tests 69/69 (+8 commission), edited web service
   and inline page script pass `node --check`/parse; the report reads only
@@ -96,7 +149,6 @@ gracefully. Don't mass-refactor hooks to silence warnings.
     and confirm Admin → Downpayments (app) shows the new rate and an
     unreleased row's net moves, then release that row and lower the rate
     again to confirm the report keeps the released amount.
-=======
 - **2026-11-18 — Demo-bug batch: capacity prompt, readable alert badges,
   Philippines-only fleet map, Coast Guard weather/queues, gateway health
   probe, checkout sheet copy (migration **101 PENDING — USER MUST RUN, after
@@ -223,7 +275,6 @@ gracefully. Don't mass-refactor hooks to silence warnings.
     the coast guard index map (no USA marker, PH bounds), View Weather
     and Port Queues, and Home's TODAY'S PREDICTION beside Admin → Analyze
     Demand on today (same top three, same order, same counts).
->>>>>>> 1ada67b5f2865aab01010a98a9fe182a7fa96ebe
 
 - **2026-11-17 — Dispatch rotation, Analyze Demand, Coast Guard alerts,
   dashboard polish, offer countdown, GPS heartbeat, batched padala

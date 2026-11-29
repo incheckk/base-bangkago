@@ -547,8 +547,7 @@
       document.getElementById('useRecommendedRate').textContent = 'Use ' + percent(RECOMMENDED_RATE);
       document.getElementById('recommendedHint').innerHTML =
         'Recommended <strong>' + percent(RECOMMENDED_RATE) + '</strong> — about ' +
-        peso(100 * RECOMMENDED_RATE) + ' per ₱100 of fare, and ' +
-        percent(RECOMMENDED_RATE / 0.5) + ' of the 50% downpayment BangkaGo holds.';
+        peso(100 * RECOMMENDED_RATE) + ' per ₱100 of fare, taken from the downpayment BangkaGo holds.';
 
       window.bangkagoAuthReady.then(function(role) {
         if (role !== 'admin') return;

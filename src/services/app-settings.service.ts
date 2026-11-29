@@ -37,14 +37,19 @@ export async function saveAdminGcashQr(localUri: string): Promise<string> {
   const uid = authData.user?.id;
   if (!uid) throw new Error('You must be signed in to upload the QR.');
 
-  const ext = /\.png(\?|$)/i.test(localUri) ? 'png' : 'jpg';
-  const path = `${uid}/admin-gcash-qr.${ext}`;
+  const uriPath = localUri.split(/[?#]/, 1)[0];
+  const sourceExt = /\.([a-z0-9]+)$/i.exec(uriPath)?.[1]?.toLowerCase();
+  const fileExt = sourceExt === 'png' || sourceExt === 'webp' ? sourceExt : 'jpg';
+  let contentType = 'image/jpeg';
+  if (fileExt === 'png') contentType = 'image/png';
+  else if (fileExt === 'webp') contentType = 'image/webp';
+  const path = `${uid}/admin-gcash-qr.${fileExt}`;
   const resp = await fetch(localUri);
   const buf = await resp.arrayBuffer();
   const { error } = await supabase.storage
     .from('docs')
     .upload(path, buf, {
-      contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+      contentType: contentType,
       upsert: true,
     });
   if (error) throw error;

@@ -25,6 +25,7 @@ import {
   requestPayout,
 } from '@/services/downpayment.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 const FILTERS = [
   { key: 'pending', label: 'Pending' },
@@ -641,7 +642,7 @@ export default function AdminDownpaymentsScreen() {
               </>
             ) : detail && rowState(detail) === 'due' ? (
               <View style={styles.releaseBox}>
-                <Text style={styles.releaseTitle}>RELEASE THE HELD 50%</Text>
+                <Text style={styles.releaseTitle}>RELEASE THE HELD DOWNPAYMENT</Text>
                 <Text style={styles.releaseWho}>
                   {detail.operatorName ?? 'The bangkero'} completed this trip. Send ₱{due.net}
                   {due.commission != null ? ` (₱${detail.amount} held − ₱${due.commission} commission)` : ''}{' '}

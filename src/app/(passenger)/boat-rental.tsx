@@ -61,7 +61,7 @@ export default function BoatRentalScreen() {
     <ScreenContainer padded={false}>
       <PassengerScreenHeader
         title="Boat Rental"
-        subtitle="Charter a boat for the whole day — 50% GCash downpayment holds your date."
+        subtitle="Charter a boat for the whole day — a GCash downpayment holds your date."
       />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>

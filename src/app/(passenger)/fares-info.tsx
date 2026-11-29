@@ -14,7 +14,7 @@ import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 const INFO = [
   { icon: '⏰', title: 'Operating Hours', desc: '5:00 AM – 6:00 PM daily' },
-  { icon: '🎫', title: 'Booking Policy', desc: 'Book up to 14 days in advance. Advance bookings need a downpayment — see the policy below.' },
+  { icon: '🎫', title: 'Booking Policy', desc: 'Book up to 14 days in advance. Advance bookings need a downpayment — see Payment & Refunds above.' },
   { icon: '🧳', title: 'Luggage Allowance', desc: '1 carry-on bag included. Additional luggage may incur extra fees.' },
   { icon: '⚠️', title: 'Safety', desc: 'Life jackets provided. Trips may be cancelled due to weather conditions.' },
 ];
@@ -136,7 +136,7 @@ export default function FaresInfo() {
           <Text style={styles.cardText}>Cross-island routes only (Mactan ↔ Olango)</Text>
         </View>
 
-        <Text style={[styles.title, { marginTop: spacing.xxl }]}>Advance Booking Policy</Text>
+        <Text style={[styles.title, { marginTop: spacing.xxl }]}>Payment &amp; Refunds</Text>
         <AdvancePaymentPolicyCard
           depositPct={policy.depositPct}
           cutoffHours={policy.cutoffHours}

@@ -11,7 +11,7 @@ import { ErrorState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
 import { getAdminGcashQr, getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { friendlyError } from '@/services/booking.service';
-import { pickImage } from '@/services/documents.service';
+import { pickImageWithBase64 } from '@/services/documents.service';
 import { createDownpayment, uploadDownpaymentProof } from '@/services/downpayment.service';
 import { createPassengerDetail } from '@/services/passenger-detail.service';
 import { createRental, tierStandardPrice } from '@/services/rental.service';
@@ -21,7 +21,7 @@ import {
 } from '@/utils/advance-policy';
 
 /**
- * Step 2 of the rental: 50% GCash escrow (Phase 4C). The request waits in
+ * Step 2 of the rental: policy-share GCash escrow (Phase 4C). The request waits in
  * awaiting_payment; the bangkero hears about it when the admin approves the
  * escrow. The remainder is collected in person when the charter completes.
  * The admin reads the Ref No. straight off the attached receipt — no manual
@@ -71,6 +71,7 @@ export default function RentalPaymentScreen() {
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [qrLoaded, setQrLoaded] = useState(false);
   const [proofUri, setProofUri] = useState<string | null>(null);
+  const [proofBase64, setProofBase64] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,8 +105,11 @@ export default function RentalPaymentScreen() {
 
   async function chooseProof(source: 'camera' | 'gallery') {
     try {
-      const uri = await pickImage(source);
-      if (uri) setProofUri(uri);
+      const image = await pickImageWithBase64(source);
+      if (image) {
+        setProofUri(image.uri);
+        setProofBase64(image.base64);
+      }
     } catch (e) {
       setError(friendlyError(e));
     }
@@ -121,7 +125,7 @@ export default function RentalPaymentScreen() {
       setError('Pick a rental date.');
       return;
     }
-    if (!proofUri) {
+    if (!proofBase64) {
       setError('Attach your GCash receipt screenshot.');
       return;
     }
@@ -131,7 +135,7 @@ export default function RentalPaymentScreen() {
     try {
       // Proof first: a rental must never exist without the screenshot
       // that documents its downpayment (same order as the package flow).
-      const proofPath = await uploadDownpaymentProof(proofUri);
+      const proofPath = await uploadDownpaymentProof(proofBase64);
 
       // On a retry the rental already exists — never create a second one.
       let id = rentalId;
@@ -190,6 +194,7 @@ export default function RentalPaymentScreen() {
         params: { rentalId: id },
       });
     } catch (e) {
+      console.error('Passenger rental receipt submission failed:', e);
       setError(friendlyError(e));
       setBusy(false);
     }

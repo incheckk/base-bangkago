@@ -10,17 +10,21 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
 import { usePorts } from '@/hooks/useSupabase';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { friendlyError, getActiveBooking, getBookingBan } from '@/services/booking.service';
 import { getIslandPackage } from '@/services/island-package.service';
 import type { IslandPackageDoc } from '@/types/models';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import {
+  DEFAULT_ADVANCE_POLICY, depositAmount, remainderAmount,
+} from '@/utils/advance-policy';
 
 /**
  * Package booking: companions are named right here (shared form) so the
  * bangkero's manifest shows who is sailing; pax = 1 booker + companions.
  * The itinerary's first→last ports become the booking's route, so
  * nothing downstream changes. Money (081 decision): island_packages.price
- * is PER PERSON — total = price × pax — 50% GCash escrow for advance
+ * is PER PERSON — total = price × pax — policy-share GCash escrow for advance
  * dates, rest onboard.
  */
 export default function BookPackage() {
@@ -37,9 +41,18 @@ export default function BookPackage() {
   const [scheduledTime, setScheduledTime] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // 103: the deposit share comes from the one advance-booking policy.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
 
   useEffect(() => {
     let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
     (async () => {
       try {
         const pkgId = params.packageId;
@@ -65,10 +78,10 @@ export default function BookPackage() {
     ports.data.find((p) => p.portId === id)?.portName ?? id;
 
   const total = pkg ? pkg.price * pax : 0;
-  const down = Math.round(total * 0.5);
-  const remainder = total - down;
+  const down = depositAmount(total, policy.depositPct);
+  const remainder = remainderAmount(total, policy.depositPct);
   // Escrow follows the date (020): same-day hop = pay onboard like any
-  // ride; future hop = 50% GCash to the admin, gated until they clear it.
+  // ride; future hop = policy share by GCash, gated until they clear it.
   const advance = scheduledDate > todayIso();
 
   async function proceed() {
@@ -217,7 +230,9 @@ export default function BookPackage() {
               <View style={styles.sumDivider} />
               <View style={styles.sumRow}>
                 <View style={styles.sumLabelWrap}>
-                  <Text style={styles.sumLabelStrong}>GCash downpayment (50%)</Text>
+                  <Text style={styles.sumLabelStrong}>
+                    GCash downpayment ({Math.round(policy.depositPct * 100)}%)
+                  </Text>
                   <Text style={styles.sumHint}>Paid now to BangkaGo&apos;s QR · held in escrow</Text>
                 </View>
                 <Text style={styles.sumDown}>₱{down}</Text>

@@ -206,8 +206,18 @@ DECLARE
   v_fare NUMERIC;
   v_advance BOOLEAN := false;
 BEGIN
+  -- Only the amount write is policed. Approvals, refunds and payout
+  -- stamps must never re-price a row after the policy changed.
+  IF TG_OP = 'UPDATE' AND NEW.amount IS NOT DISTINCT FROM OLD.amount THEN
+    RETURN NEW;
+  END IF;
+
   IF NEW.booking_id IS NOT NULL THEN
-    SELECT total_price, (scheduled_date IS NOT NULL)
+    -- Match the app's isAdvanceDate: a future Manila date only. A today
+    -- booking (even with scheduled_date set) pays no deposit.
+    SELECT total_price,
+           (scheduled_date IS NOT NULL
+             AND scheduled_date > (now() AT TIME ZONE 'Asia/Manila')::date)
       INTO v_fare, v_advance
     FROM public.bookings WHERE id = NEW.booking_id;
   ELSIF NEW.boat_rental_id IS NOT NULL THEN
@@ -268,7 +278,8 @@ BEGIN
         ELSE forfeit_reason
       END
   WHERE booking_id = p_booking_id
-    AND status IN ('pending', 'approved');
+    AND status IN ('pending', 'approved')
+    AND released_at IS NULL;
 END;
 $$;
 
@@ -305,7 +316,8 @@ BEGIN
       forfeited_at = COALESCE(forfeited_at, now()),
       forfeit_reason = COALESCE(forfeit_reason, 'Passenger no-show.')
   WHERE booking_id = p_booking_id
-    AND status IN ('pending', 'approved');
+    AND status IN ('pending', 'approved')
+    AND released_at IS NULL;
 END;
 $$;
 
@@ -336,12 +348,48 @@ BEGIN
       forfeited_at = COALESCE(forfeited_at, now()),
       forfeit_reason = COALESCE(forfeit_reason, 'Booker no-show.')
   WHERE booking_id = p_booking_id
-    AND status IN ('pending', 'approved');
+    AND status IN ('pending', 'approved')
+    AND released_at IS NULL;
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.mark_booker_absent(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.mark_booker_absent(UUID) TO authenticated;
+
+-- A cancelled charter stamps the same decision. The app cancels rentals
+-- with a plain status update (no RPC), so a trigger is the one hook that
+-- covers every path.
+CREATE OR REPLACE FUNCTION public.stamp_rental_cancel_refund()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_due NUMERIC;
+BEGIN
+  IF NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled' THEN
+    v_due := public.advance_rental_refund_due(NEW.id);
+    UPDATE public.downpayments
+    SET refund_due = v_due,
+        forfeited_at = CASE
+          WHEN v_due <= 0 AND status IN ('pending', 'approved') THEN now()
+          ELSE forfeited_at
+        END,
+        forfeit_reason = CASE
+          WHEN v_due <= 0 AND status IN ('pending', 'approved')
+            THEN 'Cancelled inside the refund cutoff.'
+          ELSE forfeit_reason
+        END
+    WHERE boat_rental_id = NEW.id
+      AND status IN ('pending', 'approved')
+      AND released_at IS NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_boat_rentals_cancel_refund ON public.boat_rentals;
+CREATE TRIGGER trg_boat_rentals_cancel_refund
+  AFTER UPDATE OF status ON public.boat_rentals
+  FOR EACH ROW EXECUTE FUNCTION public.stamp_rental_cancel_refund();
 
 COMMIT;
 
@@ -355,7 +403,9 @@ COMMIT;
 --    WHERE proname IN ('advance_refund_due', 'advance_rental_refund_due',
 --                      'enforce_advance_deposit_amount',
 --                      'set_advance_payment_policy');
---   SELECT tgname FROM pg_trigger WHERE tgname = 'trg_downpayments_advance_amount';
+--   SELECT tgname FROM pg_trigger
+--    WHERE tgname IN ('trg_downpayments_advance_amount',
+--                     'trg_boat_rentals_cancel_refund');
 --   SELECT column_name FROM information_schema.columns
 --    WHERE table_name = 'downpayments'
 --      AND column_name IN ('refund_due', 'forfeited_at', 'forfeit_reason');

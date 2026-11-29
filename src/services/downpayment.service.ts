@@ -1,9 +1,10 @@
 import { createNotification } from './notification.service';
+import { base64ToBytes } from './documents.service';
 import { supabase } from './supabase';
 import type { DownpaymentDoc, DownpaymentStatus } from '../types/models';
 
 // =============================================================
-// GCash escrow downpayments (migration 015). The passenger pays 50%
+// GCash escrow downpayments (migration 015). The passenger pays the policy share
 // to the admin's QR outside the app, then files reference + screenshot
 // here. Since 020 the review GATES the trip: approving flips an advance
 // booking pending → open and a rental awaiting_payment → pending
@@ -55,24 +56,35 @@ export interface CreateDownpaymentArgs {
  * payer's own folder (storage policy in 011 keys on folder[1] = auth.uid).
  * Call BEFORE createDownpayment — only the path travels with the row.
  */
-export async function uploadDownpaymentProof(localUri: string): Promise<string> {
-  const { data: authData } = await supabase.auth.getUser();
-  const uid = authData.user?.id;
-  if (!uid) throw new Error('You must be signed in to upload proof.');
+export async function uploadDownpaymentProof(base64Data: string): Promise<string> {
+  try {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    const uid = authData.user?.id;
+    if (!uid) throw new Error('You must be signed in to upload proof.');
 
-  const ext = /\.png(\?|$)/i.test(localUri) ? 'png' : 'jpg';
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const path = `${uid}/downpayment-${stamp}.${ext}`;
-  const resp = await fetch(localUri);
-  const buf = await resp.arrayBuffer();
-  const { error } = await supabase.storage
-    .from('docs')
-    .upload(path, buf, {
-      contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
-      upsert: false,
-    });
-  if (error) throw error;
-  return path;
+    console.log('1. Starting base64 conversion');
+    const bytes = base64ToBytes(base64Data);
+    if (bytes.byteLength === 0) throw new Error('The selected receipt image is empty.');
+    const arrayBuffer = new Uint8Array(bytes).buffer;
+    console.log('2. Converted to ArrayBuffer');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const path = `${uid}/downpayment-${stamp}.jpg`;
+    console.log('3. Starting Supabase upload');
+
+    const { data, error } = await supabase.storage
+      .from('docs')
+      .upload(path, arrayBuffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+    if (error) throw error;
+    console.log('UPLOAD SUCCESS:', { path: data.path });
+    return path;
+  } catch (error) {
+    console.error('PASSENGER RECEIPT UPLOAD FAILED:', error);
+    throw error;
+  }
 }
 
 export async function createDownpayment(args: CreateDownpaymentArgs): Promise<DownpaymentDoc> {
@@ -494,7 +506,7 @@ export async function approveDownpayment(row: AdminDownpaymentRow): Promise<void
 }
 
 /**
- * The admin pays the held 50% to the operator once the trip/rental is
+ * The admin pays the held downpayment to the operator once the trip/rental is
  * completed. GCash uses the operator's own QR (079 RPC verifies it is on
  * file); cash is handed over at the port. The RPC stamps the ledger and
  * notifies the operator — the client never chooses who gets paid.

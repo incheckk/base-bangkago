@@ -292,7 +292,7 @@ export default function DeveloperOptions() {
                     <Text style={styles.rowLabel}>Same-day rentals</Text>
                     <Text style={styles.rowHint}>
                       Charters are advance-only. Turn this on to offer TODAY in the rental date
-                      strip, so a boat can be booked for the presentation day. The 50% downpayment
+                      strip, so a boat can be booked for the presentation day. The downpayment
                       and admin escrow approval still apply.
                     </Text>
                   </View>

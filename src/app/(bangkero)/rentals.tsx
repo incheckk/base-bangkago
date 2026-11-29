@@ -195,7 +195,7 @@ export default function BangkeroRentalsScreen() {
           <Text style={styles.howTitle}>LIST YOUR BOAT</Text>
           <Text style={styles.howBody}>
             Flip the switch to make your boat show up in the passenger Boat Rental catalog.
-            Passengers pick a date and pay the 50% GCash escrow; once BangkaGo approves it,
+            Passengers pick a date and pay the GCash escrow downpayment; once BangkaGo approves it,
             the request lands here — Confirm or Decline. A confirmed charter locks that whole
             day: you cannot take rides, island hops, or other charters on the same date.
           </Text>
@@ -253,7 +253,7 @@ export default function BangkeroRentalsScreen() {
         ) : (
           <>
             <Text style={styles.escrowHint}>
-              These passengers still owe the 50% GCash escrow — Confirm unlocks
+              These passengers still owe the GCash escrow downpayment — Confirm unlocks
               once BangkaGo approves it.
             </Text>
             {awaiting.map((row) => (

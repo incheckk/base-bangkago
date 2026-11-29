@@ -178,7 +178,7 @@ interface CreateArgs {
   clientRef?: string;
 }
 
-/** Advance = sailing date after today (Manila). Needs the 50% escrow. */
+/** Advance = sailing date after today (Manila). Needs the advance escrow. */
 export function isAdvanceDate(scheduledDate?: string | null): boolean {
   if (!scheduledDate) return false;
   return scheduledDate > manilaTodayIso();

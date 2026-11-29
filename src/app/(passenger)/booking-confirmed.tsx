@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
@@ -8,7 +8,9 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { slotLabel } from '@/components/SchedulePicker';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { useLockBack } from '@/hooks/useLockBack';
+import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
+import { DEFAULT_ADVANCE_POLICY } from '@/utils/advance-policy';
 
 export default function BookingConfirmed() {
   // Terminal screen: back (arrow, gesture or hardware) must never re-open
@@ -42,6 +44,21 @@ export default function BookingConfirmed() {
   const awaitingAdmin = params.downStatus === 'pending';
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  // 103: show the live deposit share and refund cutoff, not a hardcoded 50%.
+  const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  useEffect(() => {
+    let alive = true;
+    getAdvancePaymentPolicy()
+      .then((next) => {
+        if (alive) setPolicy(next);
+      })
+      .catch(() => {
+        // Pre-103 or offline: the product defaults stay in effect.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     Animated.sequence([
@@ -131,7 +148,9 @@ export default function BookingConfirmed() {
           {isPackage && (
             <>
               <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>GCash downpayment (50%)</Text>
+                <Text style={styles.detailLabel}>
+                  GCash downpayment ({Math.round(policy.depositPct * 100)}%)
+                </Text>
                 <Text style={styles.detailValue} numberOfLines={2}>
                   ₱{downAmount}
                   {params.downStatus === 'pending' ? ' · awaiting BangkaGo confirmation' : ''}
@@ -140,6 +159,12 @@ export default function BookingConfirmed() {
               <View style={styles.detailRow}>
                 <Text style={styles.detailLabel}>Collected onboard</Text>
                 <Text style={styles.detailValue}>₱{remainder}</Text>
+              </View>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Refund policy</Text>
+                <Text style={styles.detailValue} numberOfLines={2}>
+                  Full refund until {policy.cutoffHours}h before sailing; forfeited inside the cutoff or on a no-show.
+                </Text>
               </View>
             </>
           )}

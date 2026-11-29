@@ -45,7 +45,7 @@ export default function IslandPackages() {
     <ScreenContainer padded={false}>
       <PassengerScreenHeader
         title="Island Hopping"
-        subtitle="Curated island tours — one whole-boat price, 50% GCash downpayment for advance dates."
+        subtitle="Curated island tours — one whole-boat price, a GCash downpayment for advance dates."
       />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>

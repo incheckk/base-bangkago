@@ -4,12 +4,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
+import { resolveInclusions } from '@/config/rentalInclusions';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/States';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { friendlyError } from '@/services/booking.service';
 import { getRentableBangkas, type RentableBangka } from '@/services/rental.service';
 import { colors, elevation, radii, spacing, typography } from '@/theme/tokens';
+import { bangkaTypeLabel } from '@/utils/bangka-label';
 
 /**
  * Boat Rental catalog (Phase 4C): every verified operator's boat with
@@ -88,21 +90,17 @@ export default function BoatRentalScreen() {
             {boats.map((b) => (
               <Pressable
                 key={b.bangkaId}
+                // The card opens the boat's profile (panel note 3); renting
+                // happens from there, after the passenger has seen the net
+                // capacity and what's included.
                 onPress={() =>
                   router.push({
-                    pathname: '/(passenger)/rental-form',
-                    params: {
-                      bangkaId: b.bangkaId,
-                      boatName: b.bangkaName,
-                      operatorName: b.displayName,
-                      bangkeroId: b.bangkeroId,
-                      rate: String(b.standardPrice),
-                      capacity: String(b.capacity),
-                    },
+                    pathname: '/(passenger)/boat/[id]',
+                    params: { id: b.bangkaId },
                   })
                 }
                 accessibilityRole="button"
-                accessibilityLabel={`${b.bangkaName}, ${b.standardPrice} pesos for the whole day`}
+                accessibilityLabel={`${b.bangkaName}, ${b.seats} passenger seats, ${b.standardPrice} pesos for the whole day. Opens the boat profile.`}
                 style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
               >
                 <View style={styles.cardTop}>
@@ -116,9 +114,42 @@ export default function BoatRentalScreen() {
                   </View>
                 </View>
                 <View style={styles.metaRow}>
-                  <Text style={styles.meta}>👥 up to {b.capacity} pax</Text>
-                  {!!b.bangkaType && <Text style={styles.meta}>{b.bangkaType}</Text>}
+                  <Text style={styles.meta}>👥 {b.seats} passenger seats</Text>
+                  {!!bangkaTypeLabel(b.bangkaType) && (
+                    <Text style={styles.meta}>{bangkaTypeLabel(b.bangkaType)}</Text>
+                  )}
                 </View>
+
+                {/* What the whole-day price covers. Four chips is as much
+                    as fits one line on a small Android screen; the rest is
+                    counted, and the rental form lists every item in full. */}
+                {(() => {
+                  const inc = resolveInclusions(b.inclusions);
+                  if (inc.length === 0) {
+                    return (
+                      <Text style={styles.noInclusions}>
+                        Inclusions not listed — ask the operator
+                      </Text>
+                    );
+                  }
+                  const shown = inc.slice(0, 4);
+                  const rest = inc.length - shown.length;
+                  return (
+                    <View style={styles.chipRow}>
+                      {shown.map((i) => (
+                        <View key={i.key} style={[styles.chip, styles.chipWithIcon]}>
+                          <Icon name={i.icon} size={13} color={colors.primary} />
+                          <Text style={styles.chipText} numberOfLines={1}>{i.label}</Text>
+                        </View>
+                      ))}
+                      {rest > 0 && (
+                        <View style={styles.chip}>
+                          <Text style={styles.chipText}>+{rest} more</Text>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })()}
               </Pressable>
             ))}
           </View>
@@ -169,4 +200,27 @@ const styles = StyleSheet.create({
 
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, marginTop: spacing.md },
   meta: { ...typography.caption, color: colors.textMuted, fontSize: 11 },
+
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.md },
+  chip: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    maxWidth: '100%',
+  },
+  // Icon and label side by side, centred on one baseline — the point of
+  // dropping emoji, which never sat level with the text beside them.
+  chipWithIcon: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  chipText: { ...typography.caption, color: colors.text, fontSize: 11 },
+  // An unlisted boat must not read as a boat with nothing on board.
+  noInclusions: {
+    ...typography.caption,
+    color: colors.textMuted,
+    fontSize: 11,
+    marginTop: spacing.md,
+    fontStyle: 'italic',
+  },
 });

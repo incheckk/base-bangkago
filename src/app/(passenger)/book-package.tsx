@@ -11,7 +11,9 @@ import { ErrorState, LoadingState } from '@/components/States';
 import { useAuth } from '@/hooks/useAuth';
 import { usePorts } from '@/hooks/useSupabase';
 import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
-import { friendlyError, getActiveBooking, getBookingBan } from '@/services/booking.service';
+import {
+  friendlyError, getActiveBooking, getBookingBan, getMaxFleetSeats,
+} from '@/services/booking.service';
 import { getIslandPackage } from '@/services/island-package.service';
 import type { IslandPackageDoc } from '@/types/models';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
@@ -43,6 +45,21 @@ export default function BookPackage() {
   const [notice, setNotice] = useState<string | null>(null);
   // 103: the deposit share comes from the one advance-booking policy.
   const [policy, setPolicy] = useState(DEFAULT_ADVANCE_POLICY);
+  // Group ceiling: seats on the biggest boat in the fleet (106). null while
+  // loading or if the lookup fails — the list then stays uncapped and the
+  // database is still the backstop, as it was before this existed.
+  const [maxPax, setMaxPax] = useState<number | null>(null);
+  const atCap = maxPax !== null && pax >= maxPax;
+
+  useEffect(() => {
+    let alive = true;
+    getMaxFleetSeats()
+      .then((n) => { if (alive) setMaxPax(n); })
+      .catch(() => { /* keep uncapped; fits_booking still refuses an oversize group */ });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -94,6 +111,12 @@ export default function BookPackage() {
     }
     if (advance && !scheduledTime) {
       setNotice('Pick a departure time for your sailing date.');
+      return;
+    }
+    // The list stops adding at the ceiling, but companions added before it
+    // finished loading could already be over it.
+    if (maxPax !== null && pax > maxPax) {
+      setNotice(`Your group is ${pax}, but the biggest boat seats ${maxPax}. Remove ${pax - maxPax} to continue.`);
       return;
     }
 
@@ -216,7 +239,15 @@ export default function BookPackage() {
           companions={companions}
           onChange={setCompanions}
           bookerName={bookerName}
-          hint="Add everyone sailing with you — the boat is assigned when a bangkero accepts."
+          maxCount={maxPax ?? undefined}
+          // Same wording pattern as the ride form, so the two read alike.
+          hint={
+            maxPax === null
+              ? 'Add everyone sailing with you — the boat is assigned when a bangkero accepts.'
+              : atCap
+                ? `Seat limit reached — ${maxPax} seats on the biggest boat in the fleet.`
+                : `Up to ${maxPax} seats — the biggest boat in the fleet. The boat is assigned when a bangkero accepts.`
+          }
         />
 
         <Text style={styles.sectionLabel}>PAYMENT SUMMARY</Text>

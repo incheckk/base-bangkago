@@ -1,4 +1,5 @@
 import type { PortQueueDoc } from '../types/models';
+import { passengerSeats } from '../utils/seats';
 import { mapPortQueueRow } from './mappers';
 import { supabase } from './supabase';
 import { getAllVesselPositions, getLatestPositionForBangkero } from './tracking.service';
@@ -118,15 +119,21 @@ export async function getQueuedSeatCeiling(portId: string | null): Promise<numbe
 
   const { data: bangkas, error: bangkaErr } = await supabase
     .from('bangkas')
-    .select('capacity')
+    // `*` so this still reads on a DB without 105's crew_count.
+    .select('*')
     .in('bangkero_id', bangkeroIds)
     .eq('is_active', true);
   if (bangkaErr) throw bangkaErr;
 
-  const caps = (bangkas ?? [])
-    .map((row: { capacity: number | null }) => Number(row.capacity))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  return caps.length ? Math.max(...caps) : null;
+  // Seats, not capacity (106): this is the "Up to N seats" the passenger
+  // reads, and dispatch now offers a request only to a boat with that many
+  // free seats. Raw capacity here told them one or more too many.
+  const seats = (bangkas ?? [])
+    .filter((row: { capacity: number | null }) => Number.isFinite(Number(row.capacity)) && Number(row.capacity) > 0)
+    .map((row: { capacity: number; crew_count?: number | null }) =>
+      passengerSeats(Number(row.capacity), row.crew_count != null ? Number(row.crew_count) : 1)
+    );
+  return seats.length ? Math.max(...seats) : null;
 }
 
 /**

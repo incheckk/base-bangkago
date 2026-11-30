@@ -1,5 +1,6 @@
 import type { BangkeroDoc, PassengerDetailDoc, PortDoc, RouteDoc, UserDoc } from '../types/models';
 import { manilaTodayIso } from '../utils/date';
+import { passengerSeats } from '../utils/seats';
 import { friendlyAuthError } from './auth.service';
 import { getIslandPackage } from './island-package.service';
 import { mapRouteRow } from './mappers';
@@ -847,17 +848,55 @@ export async function setAvailability(
   }
 }
 
-/** Seats the biggest online boat can take — the booking form's pax ceiling. */
+/**
+ * Seats the biggest online boat can take — the booking form's pax ceiling.
+ *
+ * Seats, not capacity (106): dispatch now offers a request only to a boat
+ * with enough passenger seats, so a ceiling read off raw capacity would let
+ * a passenger pick a group no boat can ever accept.
+ */
 export async function getMaxOnlineBangkaCapacity(): Promise<number | null> {
   const { data, error } = await supabase
     .from('bangkas')
-    .select('capacity, bangkeros!inner(is_available, is_deleted)')
+    // `*` rather than naming crew_count, so this still reads on a DB
+    // without 105 — crew_count is then absent and falls back to 1 below.
+    .select('*, bangkeros!inner(is_available, is_deleted)')
     .eq('bangkeros.is_available', true)
     .eq('bangkeros.is_deleted', false)
     .eq('is_active', true);
   if (error) throw error;
-  const caps = (data ?? [])
-    .map((row: { capacity: number | null }) => Number(row.capacity))
-    .filter((n) => Number.isFinite(n) && n > 1);
-  return caps.length ? Math.max(...caps) : null;
+  const seats = (data ?? [])
+    .filter((row: { capacity: number | null }) => Number.isFinite(Number(row.capacity)) && Number(row.capacity) > 1)
+    .map((row: { capacity: number; crew_count?: number | null }) =>
+      passengerSeats(Number(row.capacity), row.crew_count != null ? Number(row.crew_count) : 1)
+    );
+  return seats.length ? Math.max(...seats) : null;
+}
+
+/**
+ * The island-hop group ceiling: the most passenger seats on any boat in the
+ * verified fleet.
+ *
+ * Not "online right now", as rides use: an island hop is usually booked for
+ * a later date, when a different set of boats will be out. The biggest boat
+ * in the fleet is the true hard limit — a group larger than this can never
+ * be accepted on any day, by anyone (fits_booking, 106). A group within it
+ * still waits for a bangkero with that much room on the date.
+ */
+export async function getMaxFleetSeats(): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('bangkas')
+    // `*` so this still reads on a DB without 105's crew_count.
+    .select('*, bangkeros!inner(verification_stat, is_deleted)')
+    .eq('bangkeros.verification_stat', 'verified')
+    .eq('bangkeros.is_deleted', false)
+    .eq('is_active', true)
+    .is('deleted_at', null);
+  if (error) throw error;
+  const seats = (data ?? [])
+    .filter((row: { capacity: number | null }) => Number.isFinite(Number(row.capacity)) && Number(row.capacity) > 1)
+    .map((row: { capacity: number; crew_count?: number | null }) =>
+      passengerSeats(Number(row.capacity), row.crew_count != null ? Number(row.crew_count) : 1)
+    );
+  return seats.length ? Math.max(...seats) : null;
 }

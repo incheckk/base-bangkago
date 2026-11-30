@@ -104,7 +104,8 @@ export default function CoastguardFleet() {
                 title={r.boatName}
                 meta={[
                   r.operator,
-                  r.capacity ? `${r.capacity} pax` : null,
+                  // Capacity counts crew too — not "pax", which reads as passengers.
+                  r.capacity ? `capacity ${r.capacity}` : null,
                   r.live ? 'live' : `last seen ${minutesAgo(r.ageMs)}`,
                 ].filter(Boolean).join(' · ')}
                 right={

@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 
 import { BangkeroScreenHeader } from '@/components/BangkeroScreenHeader';
-import { CapacityPicker } from '@/components/PassengerInfoFields';
+import { CapacityPicker, CrewPicker } from '@/components/PassengerInfoFields';
 import { Icon, type IconName } from '@/components/Icon';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
@@ -21,7 +21,8 @@ import {
 import { getAverageRating, getEffectiveRating } from '@/services/rating.service';
 import { colors, radii, spacing, touchTarget, typography } from '@/theme/tokens';
 import { formatPhone } from '@/utils/phone';
-import { nameError } from '@/utils/validation';
+import { passengerSeats } from '@/utils/seats';
+import { maxLoadError, nameError } from '@/utils/validation';
 
 /**
  * Vector icons, not emoji.
@@ -75,6 +76,12 @@ export default function BangkeroProfileScreen() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [saved, setSaved] = useState<{ first: string; last: string; boat: string } | null>(null);
   const [bangkaCapacity, setBangkaCapacity] = useState<string | null>(null);
+  // Net-capacity fields (105). Saved values for the info card, drafts for
+  // the editor — the same split as capacity above.
+  const [bangkaCrew, setBangkaCrew] = useState('1');
+  const [bangkaMaxLoad, setBangkaMaxLoad] = useState('');
+  const [crew, setCrew] = useState('');
+  const [maxLoad, setMaxLoad] = useState('');
 
   const op = bangkero.data;
   const uid = user?.id ?? null;
@@ -109,6 +116,8 @@ export default function BangkeroProfileScreen() {
       if (boat) {
         setBangkaCapacity(boat.capacity != null ? String(boat.capacity) : '');
         setBangkaName(boat.bangkaName);
+        setBangkaCrew(String(boat.crewCount));
+        setBangkaMaxLoad(boat.maxLoadKg != null ? String(boat.maxLoadKg) : '');
       }
     } catch {
       // keep the last known capacity
@@ -128,6 +137,8 @@ export default function BangkeroProfileScreen() {
     setLastName(profile.lastName);
     setBoatName(bangkaName || op?.displayName || '');
     setCapacity(bangkaCapacity ?? '');
+    setCrew(bangkaCrew);
+    setMaxLoad(bangkaMaxLoad);
     setError(null);
     setEditing(true);
   }
@@ -141,6 +152,17 @@ export default function BangkeroProfileScreen() {
       setError(invalid);
       return;
     }
+    // Checked before the name write, so a bad load never half-saves.
+    const loadErr = maxLoadError(maxLoad);
+    if (loadErr) {
+      setError(loadErr);
+      return;
+    }
+    // Only fields the bangkero actually changed are sent. A capacity-only
+    // save must not touch crew_count — on a DB without 105 that column
+    // doesn't exist and the whole boat write would fail.
+    const crewChanged = crew !== bangkaCrew;
+    const loadChanged = maxLoad.trim() !== bangkaMaxLoad.trim();
     setSavingProfile(true);
     setError(null);
     // Two writes, no shared transaction (RPC change deferred): if the boat
@@ -161,9 +183,13 @@ export default function BangkeroProfileScreen() {
         // service's "dirty field" logic only ever writes capacity.
         boatName: '',
         capacity,
+        crewCount: crewChanged ? crew : undefined,
+        maxLoadKg: loadChanged ? maxLoad : undefined,
       });
       setSaved({ first: firstName.trim(), last: lastName.trim(), boat: boatName });
       if (capacity.trim()) setBangkaCapacity(capacity.trim());
+      if (crewChanged) setBangkaCrew(crew);
+      if (loadChanged) setBangkaMaxLoad(maxLoad.trim());
       setEditing(false);
     } catch (e) {
       setError(
@@ -265,6 +291,24 @@ export default function BangkeroProfileScreen() {
               placeholder="Set by BangkaGo"
             />
             <CapacityPicker value={capacity} onChange={setCapacity} />
+            <CrewPicker value={crew} onChange={setCrew} />
+            <TextField
+              label="Max load (kg) — optional"
+              value={maxLoad}
+              onChangeText={setMaxLoad}
+              keyboardType="numeric"
+              placeholder="e.g. 1200"
+              maxLength={5}
+            />
+            {/* Shows the subtraction live, so the bangkero sees exactly how
+                many seats passengers will be offered before saving. */}
+            <Text style={styles.netHint}>
+              Capacity counts everyone aboard — you and your crew included.
+              {/* crew '' means not picked yet; '0' is a real answer (sailing alone). */}
+              {Number(capacity) > 0 && crew !== ''
+                ? ` ${capacity} − you − ${crew} crew = ${passengerSeats(Number(capacity), Number(crew))} passenger seats.`
+                : ''}
+            </Text>
             <View style={styles.editActions}>
               <PrimaryButton
                 label="Cancel"
@@ -299,9 +343,30 @@ export default function BangkeroProfileScreen() {
             </View>
             <View style={styles.divider} />
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Capacity</Text>
+              <Text style={styles.infoLabel}>Boat capacity</Text>
               <Text style={styles.infoValue} numberOfLines={1}>
-                {bangkaCapacity ? `${bangkaCapacity} pax` : '—'}
+                {bangkaCapacity ? `${bangkaCapacity} (crew included)` : '—'}
+              </Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Crew</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>{bangkaCrew}</Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Passenger seats</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {bangkaCapacity
+                  ? passengerSeats(Number(bangkaCapacity), Number(bangkaCrew))
+                  : '—'}
+              </Text>
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Max load</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {bangkaMaxLoad ? `${bangkaMaxLoad} kg` : 'Not set'}
               </Text>
             </View>
             <View style={styles.divider} />
@@ -480,6 +545,7 @@ const styles = StyleSheet.create({
   },
   editActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
   editActionBtn: { flex: 1 },
+  netHint: { ...typography.caption, color: colors.textMuted, lineHeight: 18, marginBottom: spacing.md },
 
   menuCard: {
     backgroundColor: colors.surface,

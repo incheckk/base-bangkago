@@ -4,11 +4,13 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AdvancePaymentPolicyCard } from '@/components/AdvancePaymentPolicyCard';
 import { CompanionForm, type Companion } from '@/components/CompanionForm';
+import { Icon } from '@/components/Icon';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SchedulePicker, dayOptions } from '@/components/SchedulePicker';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState } from '@/components/States';
+import { resolveInclusions } from '@/config/rentalInclusions';
 import { useAuth } from '@/hooks/useAuth';
 import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { getRentalToday } from '@/services/dev.service';
@@ -33,8 +35,19 @@ export default function RentalFormScreen() {
     operatorName: string;
     bangkeroId: string;
     rate: string;
+    /** Boat size, crew included — only for the price tier fallback. */
     capacity: string;
+    /** capacity − bangkero − crew: the passenger limit (utils/seats.ts). */
+    seats?: string;
+    /** Comma-joined inclusion keys (104), carried from the catalog. */
+    inclusions: string;
+    inclusionsNote: string;
   }>();
+
+  const inclusions = useMemo(
+    () => resolveInclusions((params.inclusions ?? '').split(',').filter(Boolean)),
+    [params.inclusions]
+  );
 
   const rate = Number(params.rate) || tierStandardPrice(Number(params.capacity) || 0);
   // Demo switch (089): OFF is the production rule, so the strip starts
@@ -78,7 +91,10 @@ export default function RentalFormScreen() {
   const total = rate;
   const down = depositAmount(total, policy.depositPct);
   const remainder = remainderAmount(total, policy.depositPct);
-  const maxPax = Number(params.capacity) || 12;
+  // Seats, not capacity: the boat's capacity counts the bangkero and crew, so
+  // capping at it let a rental name more passengers than there are seats.
+  // Falls back to capacity only for links that predate the seats param.
+  const maxPax = Number(params.seats) || Number(params.capacity) || 12;
   const bookerName = profile ? `${profile.firstName} ${profile.lastName}`.trim() : 'You';
 
   function proceed() {
@@ -90,7 +106,9 @@ export default function RentalFormScreen() {
         boatName: params.boatName ?? 'Boat',
         operatorName: params.operatorName ?? 'Bangkero',
         rate: String(rate),
-        capacity: String(maxPax),
+        // The real boat size, for the payment screen's price-tier fallback.
+        // This used to send maxPax, so the tier was read off the seat count.
+        capacity: params.capacity ?? String(maxPax),
         date,
         eventName: eventName.trim(),
         companionsJson: JSON.stringify(companions),
@@ -120,9 +138,32 @@ export default function RentalFormScreen() {
         <View style={styles.card}>
           <Text style={styles.boatName} numberOfLines={1}>{params.boatName ?? 'Boat'}</Text>
           <Text style={styles.boatMeta} numberOfLines={1}>
-            by {params.operatorName ?? 'Bangkero'} · up to {params.capacity ?? '—'} pax
+            by {params.operatorName ?? 'Bangkero'} · {maxPax} passenger seats
           </Text>
           <Text style={styles.boatRate}>₱{rate} for the whole day</Text>
+        </View>
+
+        {/* What the price covers, before the passenger commits to it —
+            the whole point of the panel's note. Shown in full here, not
+            truncated to chips as on the catalog card. */}
+        <Text style={styles.sectionLabel}>WHAT'S INCLUDED</Text>
+        <View style={styles.card}>
+          {inclusions.length === 0 ? (
+            <Text style={styles.incEmpty}>
+              This operator has not listed what the charter includes. Ask them
+              before you pay the downpayment.
+            </Text>
+          ) : (
+            inclusions.map((i) => (
+              <View key={i.key} style={styles.incRow}>
+                <Icon name={i.icon} size={18} color={colors.primary} style={styles.incIcon} />
+                <Text style={styles.incLabel}>{i.label}</Text>
+              </View>
+            ))
+          )}
+          {!!params.inclusionsNote && (
+            <Text style={styles.incNote}>{params.inclusionsNote}</Text>
+          )}
         </View>
 
         <Text style={styles.sectionLabel}>RENTAL DETAILS</Text>
@@ -220,6 +261,20 @@ const styles = StyleSheet.create({
   boatName: { ...typography.title, fontSize: 16, flexShrink: 1 },
   boatMeta: { ...typography.caption, color: colors.textMuted, marginTop: 2 },
   boatRate: { ...typography.h2, color: colors.primary, marginTop: spacing.sm },
+
+  incRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 6 },
+  incIcon: { width: 22, textAlign: 'center' },
+  incLabel: { ...typography.body, flexShrink: 1 },
+  incNote: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    lineHeight: 18,
+  },
+  incEmpty: { ...typography.caption, color: colors.textMuted, lineHeight: 18 },
 
   sectionLabel: { ...typography.label, marginTop: spacing.xl, marginBottom: spacing.md },
 

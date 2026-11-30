@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { BangkeroScreenHeader } from '@/components/BangkeroScreenHeader';
+import { Icon } from '@/components/Icon';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/States';
+import { INCLUSION_NOTE_MAX, RENTAL_INCLUSIONS } from '@/config/rentalInclusions';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { friendlyError } from '@/services/booking.service';
@@ -17,6 +19,7 @@ import {
   getOwnBangkas,
   getRentalsForBangkero,
   rentalDurationLabel,
+  setInclusions,
   setRentalListed,
   setStandardPrice,
   tierStandardPrice,
@@ -51,6 +54,14 @@ export default function BangkeroRentalsScreen() {
   const [rateDraft, setRateDraft] = useState<Record<string, string>>({});
   const [savingRate, setSavingRate] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  // Inclusions (104), drafted per boat exactly like the price: edits stay
+  // local until Save, and a realtime refresh never overwrites a draft.
+  const [incDraft, setIncDraft] = useState<Record<string, string[]>>({});
+  const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
+  const [savingInc, setSavingInc] = useState<string | null>(null);
+  // One boat action at a time: a price save mid-way through an inclusions
+  // save would race the same bangkas row.
+  const anyBusy = savingRate !== null || togglingId !== null || savingInc !== null;
 
   const load = useCallback(async () => {
     if (!uid) return;
@@ -63,6 +74,20 @@ export default function BangkeroRentalsScreen() {
         const next = { ...prev };
         for (const b of own) {
           if (next[b.bangkaId] === undefined) next[b.bangkaId] = String(b.standardPrice);
+        }
+        return next;
+      });
+      setIncDraft((prev) => {
+        const next = { ...prev };
+        for (const b of own) {
+          if (next[b.bangkaId] === undefined) next[b.bangkaId] = b.inclusions;
+        }
+        return next;
+      });
+      setNoteDraft((prev) => {
+        const next = { ...prev };
+        for (const b of own) {
+          if (next[b.bangkaId] === undefined) next[b.bangkaId] = b.inclusionsNote ?? '';
         }
         return next;
       });
@@ -136,6 +161,33 @@ export default function BangkeroRentalsScreen() {
       setActionError(friendlyError(e));
     }
     setSavingRate(null);
+  }
+
+  function toggleInclusion(bangkaId: string, key: string) {
+    setIncDraft((prev) => {
+      const cur = prev[bangkaId] ?? [];
+      return {
+        ...prev,
+        [bangkaId]: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key],
+      };
+    });
+  }
+
+  async function saveInclusions(boat: OwnBangka) {
+    if (savingInc) return;
+    setSavingInc(boat.bangkaId);
+    setActionError(null);
+    try {
+      await setInclusions(
+        boat.bangkaId,
+        incDraft[boat.bangkaId] ?? boat.inclusions,
+        noteDraft[boat.bangkaId] ?? boat.inclusionsNote ?? ''
+      );
+      await load();
+    } catch (e) {
+      setActionError(friendlyError(e));
+    }
+    setSavingInc(null);
   }
 
   async function toggleListing(boat: OwnBangka, listed: boolean) {
@@ -222,12 +274,12 @@ export default function BangkeroRentalsScreen() {
                 variant="secondary"
                 onPress={() => void savePrice(b)}
                 loading={savingRate === b.bangkaId}
-                disabled={savingRate !== null || togglingId !== null}
+                disabled={anyBusy}
                 style={styles.rateBtn}
               />
             </View>
             <Text style={styles.rateHint}>
-              {b.capacity} pax · default for this size is ₱{tierStandardPrice(b.capacity)}.
+              {b.capacity}-person boat · default for this size is ₱{tierStandardPrice(b.capacity)}.
             </Text>
             <View style={styles.listRow}>
               <View style={{ flex: 1 }}>
@@ -239,11 +291,23 @@ export default function BangkeroRentalsScreen() {
               <Switch
                 value={b.rentalListed}
                 onValueChange={(v) => void toggleListing(b, v)}
-                disabled={togglingId !== null || savingRate !== null}
+                disabled={anyBusy}
                 trackColor={{ false: colors.borderSubtle, true: colors.primaryTint }}
                 thumbColor={b.rentalListed ? colors.primary : colors.surface}
               />
             </View>
+
+            <InclusionsEditor
+              selected={incDraft[b.bangkaId] ?? b.inclusions}
+              note={noteDraft[b.bangkaId] ?? b.inclusionsNote ?? ''}
+              savedSelected={b.inclusions}
+              savedNote={b.inclusionsNote ?? ''}
+              onToggle={(key) => toggleInclusion(b.bangkaId, key)}
+              onNote={(v) => setNoteDraft((prev) => ({ ...prev, [b.bangkaId]: v }))}
+              onSave={() => void saveInclusions(b)}
+              saving={savingInc === b.bangkaId}
+              disabled={anyBusy}
+            />
           </View>
         ))}
 
@@ -374,6 +438,108 @@ function RentalCard({
   );
 }
 
+/**
+ * The bangkero's answer to "what does my charter include?" (104).
+ *
+ * A fixed checklist so every boat lists its gear the same way — a passenger
+ * comparing two charters reads identical words — plus one line in the
+ * operator's own words for anything the list can't say. Save only lights up
+ * when something actually changed, so a stray tap never writes a no-op.
+ */
+function InclusionsEditor({
+  selected,
+  note,
+  savedSelected,
+  savedNote,
+  onToggle,
+  onNote,
+  onSave,
+  saving,
+  disabled,
+}: {
+  selected: string[];
+  note: string;
+  savedSelected: string[];
+  savedNote: string;
+  onToggle: (key: string) => void;
+  onNote: (v: string) => void;
+  onSave: () => void;
+  saving: boolean;
+  disabled: boolean;
+}) {
+  const dirty = !sameKeys(selected, savedSelected) || note.trim() !== savedNote.trim();
+  const remaining = INCLUSION_NOTE_MAX - note.length;
+
+  return (
+    <View style={styles.incWrap}>
+      <Text style={styles.incTitle}>WHAT'S INCLUDED</Text>
+      <Text style={styles.incHint}>
+        Tap everything your charter comes with. Passengers see this before they pay.
+      </Text>
+
+      <View style={styles.incGrid}>
+        {RENTAL_INCLUSIONS.map((i) => {
+          const on = selected.includes(i.key);
+          return (
+            <Pressable
+              key={i.key}
+              onPress={() => onToggle(i.key)}
+              disabled={disabled}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on, disabled }}
+              accessibilityLabel={i.label}
+              hitSlop={4}
+              style={({ pressed }) => [
+                styles.incChip,
+                on && styles.incChipOn,
+                pressed && styles.incChipPressed,
+              ]}
+            >
+              {/* Icon colour follows the toggle — a second cue besides the
+                  border, readable in sunlight on the boat. */}
+              <Icon name={i.icon} size={17} color={on ? colors.primary : colors.textMuted} />
+              <Text style={[styles.incChipText, on && styles.incChipTextOn]} numberOfLines={1}>
+                {i.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <TextInput
+        value={note}
+        onChangeText={onNote}
+        editable={!disabled}
+        multiline
+        maxLength={INCLUSION_NOTE_MAX}
+        // Doubles as the "not included" line without a second field.
+        placeholder="Anything else? e.g. lunch not included, up to 3 islands"
+        placeholderTextColor={colors.textMuted}
+        style={styles.incNote}
+      />
+      <Text style={[styles.incCount, remaining < 20 && styles.incCountLow]}>
+        {remaining} characters left
+      </Text>
+
+      <PrimaryButton
+        label={dirty ? 'Save inclusions' : 'Inclusions saved'}
+        variant="secondary"
+        onPress={onSave}
+        loading={saving}
+        disabled={disabled || !dirty}
+        style={styles.incSave}
+      />
+    </View>
+  );
+}
+
+/** Same keys regardless of tap order — ['fuel','boatman'] equals ['boatman','fuel']. */
+function sameKeys(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(b);
+  return a.every((k) => set.has(k));
+}
+
 function formatDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
@@ -441,6 +607,51 @@ const styles = StyleSheet.create({
   },
   listLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
   listHint: { ...typography.caption, color: colors.textMuted, marginTop: 2 },
+
+  incWrap: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+  },
+  incTitle: { ...typography.label, color: colors.text },
+  incHint: { ...typography.caption, color: colors.textMuted, marginTop: 2, lineHeight: 17 },
+  incGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+  // Two per row on a phone: big enough to hit with a thumb on a moving boat.
+  incChip: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceAlt,
+  },
+  incChipOn: { borderColor: colors.primary, backgroundColor: colors.primaryTint },
+  incChipPressed: { opacity: 0.7 },
+  incChipText: { flexShrink: 1, fontSize: 13, color: colors.textMuted },
+  incChipTextOn: { color: colors.text, fontWeight: '600' },
+  incNote: {
+    marginTop: spacing.md,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    minHeight: 64,
+    color: colors.text,
+    fontSize: 14,
+    textAlignVertical: 'top', // Android centres multiline text otherwise
+  },
+  incCount: { ...typography.caption, color: colors.textMuted, marginTop: 4, textAlign: 'right' },
+  incCountLow: { color: colors.warning },
+  incSave: { marginTop: spacing.md, minHeight: 44 },
 
   sectionLabel: { ...typography.label, marginTop: spacing.xl, marginBottom: spacing.md },
   emptyLine: { ...typography.caption, color: colors.textMuted, marginBottom: spacing.sm },

@@ -6,7 +6,9 @@
  * two operators' wording. Migration 104 pins the DB to these same keys, so
  * an unknown key is rejected server-side, not just by the form.
  *
- * Adding an item means editing BOTH this list and the CHECK in 104.
+ * Adding a fixed item means editing BOTH this list and the CHECK in 104.
+ * The bangkero can also add their own items (107), each with a picked
+ * icon; those are free text, capped and sanitized in one place below.
  *
  * Vector icons, not emoji — the app-wide rule (see the bangkero Profile
  * menu): emoji are drawn by the OS, so the same chip looked different on the
@@ -17,6 +19,12 @@ import type { IconName } from '../components/Icon';
 
 export interface RentalInclusion {
   key: string;
+  label: string;
+  icon: IconName;
+}
+
+/** One item the bangkero typed in themselves (custom_inclusions, 107). */
+export interface CustomRentalInclusion {
   label: string;
   icon: IconName;
 }
@@ -55,4 +63,79 @@ export const INCLUSION_NOTE_MAX = 200;
 
 export function inclusionLabel(key: string): string | null {
   return BY_KEY.get(key)?.label ?? null;
+}
+
+// -------------------------------------------------------------
+// Custom items (107). Free text with a picked icon, stored as
+// [{"label":"Lunch","icon":"star"}]. Bounds live here so the form,
+// the service and the DB agree on what is acceptable.
+// -------------------------------------------------------------
+
+export const CUSTOM_INCLUSION_MAX = 6;
+export const CUSTOM_INCLUSION_LABEL_MAX = 40;
+export const CUSTOM_INCLUSION_LABEL_MIN = 2;
+
+/** The icons a bangkero can pick — the fixed palette plus general ones. */
+export const CUSTOM_INCLUSION_ICONS: { icon: IconName; label: string }[] = [
+  { icon: 'crew', label: 'Crew' },
+  { icon: 'fuel', label: 'Fuel' },
+  { icon: 'lifeJacket', label: 'Safety gear' },
+  { icon: 'snorkel', label: 'Snorkelling' },
+  { icon: 'cooler', label: 'Cooler' },
+  { icon: 'floater', label: 'Floaters' },
+  { icon: 'shade', label: 'Shade' },
+  { icon: 'water', label: 'Water' },
+  { icon: 'boat', label: 'Boat' },
+  { icon: 'anchor', label: 'Anchor' },
+  { icon: 'people', label: 'People' },
+  { icon: 'cash', label: 'Cash' },
+  { icon: 'star', label: 'Highlight' },
+  { icon: 'island', label: 'Island' },
+  { icon: 'parcel', label: 'Cargo' },
+  { icon: 'check', label: 'Included' },
+];
+
+const CUSTOM_ICONS = new Set<string>(CUSTOM_INCLUSION_ICONS.map((i) => i.icon));
+
+/**
+ * Shape anything (DB jsonb, route param, draft) into a safe custom list:
+ * trims labels, drops unknown icons and lengths the form would reject at
+ * the DB, dedupes case-insensitively (first one wins) and caps the list.
+ * A bad row can never crash a passenger screen or reach the CHECK in 107.
+ */
+export function sanitizeCustomInclusions(value: unknown): CustomRentalInclusion[] {
+  if (!Array.isArray(value)) return [];
+  const out: CustomRentalInclusion[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const entry = raw as { label?: unknown; icon?: unknown };
+    const label = typeof entry.label === 'string' ? entry.label.trim() : '';
+    const icon = typeof entry.icon === 'string' ? entry.icon : '';
+    if (label.length < CUSTOM_INCLUSION_LABEL_MIN || label.length > CUSTOM_INCLUSION_LABEL_MAX) continue;
+    if (!CUSTOM_ICONS.has(icon)) continue;
+    const dedupeKey = label.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({ label, icon: icon as IconName });
+    if (out.length === CUSTOM_INCLUSION_MAX) break;
+  }
+  return out;
+}
+
+/** Stored custom items → display rows, appended after the fixed list. */
+export function resolveCustomInclusions(value: unknown): RentalInclusion[] {
+  return sanitizeCustomInclusions(value).map((i, index) => ({
+    key: `custom-${index}`,
+    label: i.label,
+    icon: i.icon,
+  }));
+}
+
+/** Everything a passenger sees: fixed checklist in canonical order, then custom. */
+export function allInclusions(
+  keys: string[] | null | undefined,
+  custom: unknown
+): RentalInclusion[] {
+  return [...resolveInclusions(keys), ...resolveCustomInclusions(custom)];
 }

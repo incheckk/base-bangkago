@@ -7,7 +7,7 @@ import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/States';
-import { resolveInclusions } from '@/config/rentalInclusions';
+import { allInclusions } from '@/config/rentalInclusions';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { friendlyError } from '@/services/booking.service';
 import { getBangkaProfile, type RentableBangka } from '@/services/rental.service';
@@ -82,7 +82,7 @@ export default function BoatProfileScreen() {
   }
 
   const typeLabel = bangkaTypeLabel(boat.bangkaType);
-  const inclusions = resolveInclusions(boat.inclusions);
+  const inclusions = allInclusions(boat.inclusions, boat.customInclusions);
 
   function rent() {
     if (!boat) return;
@@ -100,6 +100,7 @@ export default function BoatProfileScreen() {
         capacity: String(boat.capacity),
         seats: String(boat.seats),
         inclusions: boat.inclusions.join(','),
+        customInclusions: JSON.stringify(boat.customInclusions),
         inclusionsNote: boat.inclusionsNote ?? '',
       },
     });
@@ -167,11 +168,11 @@ export default function BoatProfileScreen() {
           </Text>
         </View>
 
-        <Text style={styles.sectionLabel}>WHAT'S INCLUDED</Text>
+        <Text style={styles.sectionLabel}>WHAT&apos;S INCLUDED</Text>
         <View style={styles.card}>
           {inclusions.length === 0 ? (
             <Text style={styles.muted}>
-              This operator hasn't listed what the charter includes. Ask them before you pay.
+              This operator hasn&apos;t listed what the charter includes. Ask them before you pay.
             </Text>
           ) : (
             inclusions.map((i) => (

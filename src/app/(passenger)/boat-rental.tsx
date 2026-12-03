@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { PassengerScreenHeader } from '@/components/PassengerScreenHeader';
-import { resolveInclusions } from '@/config/rentalInclusions';
+import { allInclusions } from '@/config/rentalInclusions';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/States';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
@@ -124,7 +124,7 @@ export default function BoatRentalScreen() {
                     as fits one line on a small Android screen; the rest is
                     counted, and the rental form lists every item in full. */}
                 {(() => {
-                  const inc = resolveInclusions(b.inclusions);
+                  const inc = allInclusions(b.inclusions, b.customInclusions);
                   if (inc.length === 0) {
                     return (
                       <Text style={styles.noInclusions}>

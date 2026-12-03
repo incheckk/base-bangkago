@@ -3,11 +3,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { BangkeroScreenHeader } from '@/components/BangkeroScreenHeader';
-import { Icon } from '@/components/Icon';
+import { Icon, type IconName } from '@/components/Icon';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/States';
-import { INCLUSION_NOTE_MAX, RENTAL_INCLUSIONS } from '@/config/rentalInclusions';
+import {
+  CUSTOM_INCLUSION_ICONS,
+  CUSTOM_INCLUSION_LABEL_MAX,
+  CUSTOM_INCLUSION_LABEL_MIN,
+  CUSTOM_INCLUSION_MAX,
+  INCLUSION_NOTE_MAX,
+  RENTAL_INCLUSIONS,
+  sanitizeCustomInclusions,
+  type CustomRentalInclusion,
+} from '@/config/rentalInclusions';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeQuery } from '@/hooks/useRealtimeQuery';
 import { friendlyError } from '@/services/booking.service';
@@ -58,6 +67,7 @@ export default function BangkeroRentalsScreen() {
   // local until Save, and a realtime refresh never overwrites a draft.
   const [incDraft, setIncDraft] = useState<Record<string, string[]>>({});
   const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
+  const [customDraft, setCustomDraft] = useState<Record<string, CustomRentalInclusion[]>>({});
   const [savingInc, setSavingInc] = useState<string | null>(null);
   // One boat action at a time: a price save mid-way through an inclusions
   // save would race the same bangkas row.
@@ -88,6 +98,13 @@ export default function BangkeroRentalsScreen() {
         const next = { ...prev };
         for (const b of own) {
           if (next[b.bangkaId] === undefined) next[b.bangkaId] = b.inclusionsNote ?? '';
+        }
+        return next;
+      });
+      setCustomDraft((prev) => {
+        const next = { ...prev };
+        for (const b of own) {
+          if (next[b.bangkaId] === undefined) next[b.bangkaId] = b.customInclusions;
         }
         return next;
       });
@@ -173,6 +190,20 @@ export default function BangkeroRentalsScreen() {
     });
   }
 
+  function addCustomInclusion(bangkaId: string, label: string, icon: IconName) {
+    setCustomDraft((prev) => ({
+      ...prev,
+      [bangkaId]: sanitizeCustomInclusions([...(prev[bangkaId] ?? []), { label, icon }]),
+    }));
+  }
+
+  function removeCustomInclusion(bangkaId: string, index: number) {
+    setCustomDraft((prev) => ({
+      ...prev,
+      [bangkaId]: (prev[bangkaId] ?? []).filter((_, i) => i !== index),
+    }));
+  }
+
   async function saveInclusions(boat: OwnBangka) {
     if (savingInc) return;
     setSavingInc(boat.bangkaId);
@@ -181,7 +212,8 @@ export default function BangkeroRentalsScreen() {
       await setInclusions(
         boat.bangkaId,
         incDraft[boat.bangkaId] ?? boat.inclusions,
-        noteDraft[boat.bangkaId] ?? boat.inclusionsNote ?? ''
+        noteDraft[boat.bangkaId] ?? boat.inclusionsNote ?? '',
+        customDraft[boat.bangkaId] ?? boat.customInclusions
       );
       await load();
     } catch (e) {
@@ -300,10 +332,14 @@ export default function BangkeroRentalsScreen() {
             <InclusionsEditor
               selected={incDraft[b.bangkaId] ?? b.inclusions}
               note={noteDraft[b.bangkaId] ?? b.inclusionsNote ?? ''}
+              custom={customDraft[b.bangkaId] ?? b.customInclusions}
               savedSelected={b.inclusions}
               savedNote={b.inclusionsNote ?? ''}
+              savedCustom={b.customInclusions}
               onToggle={(key) => toggleInclusion(b.bangkaId, key)}
               onNote={(v) => setNoteDraft((prev) => ({ ...prev, [b.bangkaId]: v }))}
+              onAddCustom={(label, icon) => addCustomInclusion(b.bangkaId, label, icon)}
+              onRemoveCustom={(index) => removeCustomInclusion(b.bangkaId, index)}
               onSave={() => void saveInclusions(b)}
               saving={savingInc === b.bangkaId}
               disabled={anyBusy}
@@ -439,40 +475,69 @@ function RentalCard({
 }
 
 /**
- * The bangkero's answer to "what does my charter include?" (104).
+ * The bangkero's answer to "what does my charter include?" (104 + 107).
  *
  * A fixed checklist so every boat lists its gear the same way — a passenger
- * comparing two charters reads identical words — plus one line in the
- * operator's own words for anything the list can't say. Save only lights up
- * when something actually changed, so a stray tap never writes a no-op.
+ * comparing two charters reads identical words — plus the operator's own
+ * items with a picked icon, and one line in their own words for anything
+ * the list can't say. Save only lights up when something actually changed,
+ * so a stray tap never writes a no-op.
  */
 function InclusionsEditor({
   selected,
   note,
+  custom,
   savedSelected,
   savedNote,
+  savedCustom,
   onToggle,
   onNote,
+  onAddCustom,
+  onRemoveCustom,
   onSave,
   saving,
   disabled,
 }: {
   selected: string[];
   note: string;
+  custom: CustomRentalInclusion[];
   savedSelected: string[];
   savedNote: string;
+  savedCustom: CustomRentalInclusion[];
   onToggle: (key: string) => void;
   onNote: (v: string) => void;
+  onAddCustom: (label: string, icon: IconName) => void;
+  onRemoveCustom: (index: number) => void;
   onSave: () => void;
   saving: boolean;
   disabled: boolean;
 }) {
-  const dirty = !sameKeys(selected, savedSelected) || note.trim() !== savedNote.trim();
+  const [label, setLabel] = useState('');
+  const [icon, setIcon] = useState<IconName>('star');
+
+  const trimmed = label.trim();
+  const duplicate = custom.some((i) => i.label.toLowerCase() === trimmed.toLowerCase());
+  const atLimit = custom.length >= CUSTOM_INCLUSION_MAX;
+  const canAdd =
+    !disabled &&
+    !atLimit &&
+    !duplicate &&
+    trimmed.length >= CUSTOM_INCLUSION_LABEL_MIN;
+  const dirty =
+    !sameKeys(selected, savedSelected) ||
+    note.trim() !== savedNote.trim() ||
+    !sameCustom(custom, savedCustom);
   const remaining = INCLUSION_NOTE_MAX - note.length;
+
+  function add() {
+    if (!canAdd) return;
+    onAddCustom(trimmed, icon);
+    setLabel('');
+  }
 
   return (
     <View style={styles.incWrap}>
-      <Text style={styles.incTitle}>WHAT'S INCLUDED</Text>
+      <Text style={styles.incTitle}>WHAT&apos;S INCLUDED</Text>
       <Text style={styles.incHint}>
         Tap everything your charter comes with. Passengers see this before they pay.
       </Text>
@@ -506,6 +571,77 @@ function InclusionsEditor({
         })}
       </View>
 
+      {custom.length > 0 && (
+        <View style={styles.customList}>
+          {custom.map((i, index) => (
+            <View key={`${i.label}-${index}`} style={styles.customRow}>
+              <Icon name={i.icon} size={17} color={colors.primary} />
+              <Text style={styles.customLabel} numberOfLines={1}>{i.label}</Text>
+              <Pressable
+                onPress={() => onRemoveCustom(index)}
+                disabled={disabled}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${i.label}`}
+                hitSlop={8}
+                style={styles.customRemove}
+              >
+                <Icon name="close" size={16} color={colors.textMuted} />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <Text style={[styles.incHint, styles.customHeading]}>ADD YOUR OWN</Text>
+      <TextInput
+        value={label}
+        onChangeText={setLabel}
+        editable={!disabled}
+        maxLength={CUSTOM_INCLUSION_LABEL_MAX}
+        placeholder="e.g. Lunch, island entrance fee"
+        placeholderTextColor={colors.textMuted}
+        style={styles.customInput}
+      />
+      <View style={styles.iconGrid}>
+        {CUSTOM_INCLUSION_ICONS.map((i) => {
+          const on = icon === i.icon;
+          return (
+            <Pressable
+              key={i.icon}
+              onPress={() => setIcon(i.icon)}
+              disabled={disabled}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: on, disabled }}
+              accessibilityLabel={`${i.label} icon`}
+              hitSlop={4}
+              style={({ pressed }) => [
+                styles.iconChip,
+                on && styles.iconChipOn,
+                pressed && styles.customPressed,
+              ]}
+            >
+              <Icon name={i.icon} size={18} color={on ? colors.primary : colors.textMuted} />
+            </Pressable>
+          );
+        })}
+      </View>
+      <PrimaryButton
+        label="Add inclusion"
+        variant="secondary"
+        onPress={add}
+        disabled={!canAdd}
+        style={styles.customAdd}
+      />
+      <Text style={[styles.incHint, duplicate && styles.customError]}>
+        {duplicate
+          ? 'Already in your list.'
+          : atLimit
+            ? `Limit of ${CUSTOM_INCLUSION_MAX} custom items — remove one first.`
+            : trimmed.length > 0 && trimmed.length < CUSTOM_INCLUSION_LABEL_MIN
+              ? `Type at least ${CUSTOM_INCLUSION_LABEL_MIN} characters.`
+              : `${custom.length}/${CUSTOM_INCLUSION_MAX} custom items. Tap Add, then Save inclusions.`}
+      </Text>
+
       <TextInput
         value={note}
         onChangeText={onNote}
@@ -538,6 +674,12 @@ function sameKeys(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const set = new Set(b);
   return a.every((k) => set.has(k));
+}
+
+/** Custom items keep their order, so compare label + icon position by position. */
+function sameCustom(a: CustomRentalInclusion[], b: CustomRentalInclusion[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((item, index) => item.label === b[index]?.label && item.icon === b[index]?.icon);
 }
 
 function formatDate(iso: string): string {
@@ -635,6 +777,45 @@ const styles = StyleSheet.create({
   incChipPressed: { opacity: 0.7 },
   incChipText: { flexShrink: 1, fontSize: 13, color: colors.textMuted },
   incChipTextOn: { color: colors.text, fontWeight: '600' },
+
+  customList: { marginTop: spacing.md, gap: spacing.xs },
+  customRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 34,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.primaryTint,
+  },
+  customLabel: { flex: 1, flexShrink: 1, fontSize: 13, fontWeight: '600', color: colors.text },
+  customRemove: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  customHeading: { marginTop: spacing.md, marginBottom: spacing.sm },
+  customInput: {
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    color: colors.text,
+    fontSize: 14,
+  },
+  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  iconChip: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceAlt,
+  },
+  iconChipOn: { borderColor: colors.primary, backgroundColor: colors.primaryTint },
+  customPressed: { opacity: 0.7 },
+  customAdd: { marginTop: spacing.sm, minHeight: 44 },
+  customError: { color: colors.danger },
   incNote: {
     marginTop: spacing.md,
     backgroundColor: colors.surfaceAlt,

@@ -10,7 +10,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SchedulePicker, dayOptions } from '@/components/SchedulePicker';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState } from '@/components/States';
-import { resolveInclusions } from '@/config/rentalInclusions';
+import { allInclusions } from '@/config/rentalInclusions';
 import { useAuth } from '@/hooks/useAuth';
 import { getAdvancePaymentPolicy } from '@/services/app-settings.service';
 import { getRentalToday } from '@/services/dev.service';
@@ -41,13 +41,20 @@ export default function RentalFormScreen() {
     seats?: string;
     /** Comma-joined inclusion keys (104), carried from the catalog. */
     inclusions: string;
+    /** The operator's custom items (107), JSON from the boat profile. */
+    customInclusions?: string;
     inclusionsNote: string;
   }>();
 
-  const inclusions = useMemo(
-    () => resolveInclusions((params.inclusions ?? '').split(',').filter(Boolean)),
-    [params.inclusions]
-  );
+  const inclusions = useMemo(() => {
+    let custom: unknown = [];
+    try {
+      custom = JSON.parse(params.customInclusions ?? '[]');
+    } catch {
+      custom = [];
+    }
+    return allInclusions((params.inclusions ?? '').split(',').filter(Boolean), custom);
+  }, [params.inclusions, params.customInclusions]);
 
   const rate = Number(params.rate) || tierStandardPrice(Number(params.capacity) || 0);
   // Demo switch (089): OFF is the production rule, so the strip starts
@@ -146,7 +153,7 @@ export default function RentalFormScreen() {
         {/* What the price covers, before the passenger commits to it —
             the whole point of the panel's note. Shown in full here, not
             truncated to chips as on the catalog card. */}
-        <Text style={styles.sectionLabel}>WHAT'S INCLUDED</Text>
+        <Text style={styles.sectionLabel}>WHAT&apos;S INCLUDED</Text>
         <View style={styles.card}>
           {inclusions.length === 0 ? (
             <Text style={styles.incEmpty}>

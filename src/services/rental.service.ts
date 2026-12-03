@@ -1,4 +1,9 @@
-import { INCLUSION_NOTE_MAX, sanitizeInclusions } from '../config/rentalInclusions';
+import {
+  INCLUSION_NOTE_MAX,
+  sanitizeCustomInclusions,
+  sanitizeInclusions,
+  type CustomRentalInclusion,
+} from '../config/rentalInclusions';
 import type { BoatRentalDoc } from '../types/models';
 import { passengerSeats } from '../utils/seats';
 import { createNotification } from './notification.service';
@@ -63,6 +68,8 @@ export interface RentableBangka {
   /** Inclusion keys (104). Empty on a DB without the migration. */
   inclusions: string[];
   inclusionsNote: string | null;
+  /** The operator's own items with a picked icon (107). Empty before 107. */
+  customInclusions: CustomRentalInclusion[];
   /** Helpers besides the bangkero (105), counted inside `capacity`. */
   crewCount: number;
   /** What a passenger can book: capacity − bangkero − crew. Every limit uses this. */
@@ -86,6 +93,7 @@ function mapRentable(row: any): RentableBangka {
     // ?? fallbacks keep the catalog rendering on a DB without 104/105.
     inclusions: sanitizeInclusions(row.inclusions ?? []),
     inclusionsNote: row.inclusions_note ?? null,
+    customInclusions: sanitizeCustomInclusions(row.custom_inclusions ?? []),
     crewCount,
     seats: passengerSeats(capacity, crewCount),
     maxLoadKg: row.max_load_kg != null ? Number(row.max_load_kg) : null,
@@ -456,6 +464,7 @@ export interface OwnBangka {
   rentalListed: boolean;
   inclusions: string[];
   inclusionsNote: string | null;
+  customInclusions: CustomRentalInclusion[];
 }
 
 export async function getOwnBangkas(bangkeroUid: string): Promise<OwnBangka[]> {
@@ -477,34 +486,48 @@ export async function getOwnBangkas(bangkeroUid: string): Promise<OwnBangka[]> {
     rentalListed: !!row.rental_listed,
     inclusions: sanitizeInclusions(row.inclusions ?? []),
     inclusionsNote: row.inclusions_note ?? null,
+    customInclusions: sanitizeCustomInclusions(row.custom_inclusions ?? []),
   }));
 }
 
 /**
- * Save what this boat's charter includes (104).
+ * Save what this boat's charter includes (104 + 107).
  *
  * Used by the bangkero on their own boat and by an admin on any boat —
  * both go through `bangkas`, so RLS decides who may write, not this
- * function. Keys are sanitized here as well as CHECKed in the database:
- * the DB rejects a bad key with a constraint error the passenger would
- * never understand, so drop it before it gets there.
+ * function. Keys and custom items are sanitized here as well as CHECKed
+ * in the database: the DB rejects a bad key with a constraint error the
+ * passenger would never understand, so drop it before it gets there.
  */
 export async function setInclusions(
   bangkaId: string,
   inclusions: string[],
-  note: string | null
+  note: string | null,
+  customInclusions: CustomRentalInclusion[]
 ): Promise<void> {
   const trimmed = (note ?? '').trim();
   if (trimmed.length > INCLUSION_NOTE_MAX) {
     throw new Error(`Keep the note under ${INCLUSION_NOTE_MAX} characters.`);
   }
-  const { error } = await supabase
+  const fixedFields = {
+    inclusions: sanitizeInclusions(inclusions),
+    inclusions_note: trimmed || null,
+  };
+  const custom = sanitizeCustomInclusions(customInclusions);
+
+  let { error } = await supabase
     .from('bangkas')
-    .update({
-      inclusions: sanitizeInclusions(inclusions),
-      inclusions_note: trimmed || null,
-    })
+    .update({ ...fixedFields, custom_inclusions: custom })
     .eq('id', bangkaId);
+
+  // 107 not run yet: PostgREST rejects the unknown column. Fixed items and
+  // the note still save; a custom item would be silently lost, so say why.
+  if (error && (error.code === 'PGRST204' || /custom_inclusions/i.test(error.message ?? ''))) {
+    if (custom.length > 0) {
+      throw new Error('Your own inclusions need migration 107. Ask the admin to run it, then save again.');
+    }
+    ({ error } = await supabase.from('bangkas').update(fixedFields).eq('id', bangkaId));
+  }
   if (error) throw error;
 }
 

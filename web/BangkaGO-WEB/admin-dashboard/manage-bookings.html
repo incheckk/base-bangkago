@@ -545,8 +545,8 @@
             <thead>
               <tr>
                 <th>#</th>
-                <th>Name</th>
                 <th>Contact Person</th>
+                <th>Contact Number</th>
                 <th>Age</th>
                 <th>Gender</th>
                 <th>Address</th>
@@ -715,7 +715,7 @@
 
         doc.autoTable({
           startY: doc.lastAutoTable.finalY + 8,
-          head: [['#', 'Name', 'Contact Person', 'Age', 'Gender', 'Address', 'Boarded']],
+          head: [['#', 'Contact Person', 'Contact Number', 'Age', 'Gender', 'Address', 'Boarded']],
           body: passengerRows,
           styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak', valign: 'top' },
           headStyles: { fillColor: [23, 42, 66], textColor: 255, fontStyle: 'bold' },

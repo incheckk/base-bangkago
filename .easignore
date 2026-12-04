@@ -1,0 +1,13 @@
+# EAS upload filter. ml/ is 543 MB and docs/ carries a 32 MB PDF — neither
+# belongs in a native build archive, and both would make the upload crawl.
+node_modules/
+ml/
+web/
+docs/
+tests/
+migrations/
+supabase/
+scripts/
+.git/
+.expo/
+*.md

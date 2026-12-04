@@ -164,7 +164,7 @@
               '<h6>' + esc(name) + '</h6>' +
               '<span class="text-muted small">' + list.length + ' boat' + (list.length === 1 ? '' : 's') + '</span>' +
             '</div>' +
-            '<table class="table table-theme align-middle mb-0">' +
+            '<div class="table-responsive"><table class="table table-theme align-middle mb-0">' +
               '<thead><tr>' +
                 '<th style="width:56px;">#</th><th>Bangka / bangkero</th>' +
                 '<th style="width:150px;">Listed</th><th style="width:130px;">Dwell</th>' +
@@ -185,7 +185,7 @@
                   '</tr>';
                 }).join('') +
               '</tbody>' +
-            '</table>' +
+            '</table></div>' +
           '</div>';
       }).join('');
 

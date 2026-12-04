@@ -41,6 +41,54 @@ gracefully. Don't mass-refactor hooks to silence warnings.
 
 **Rule: update this section in every push that changes project status.**
 
+- **2026-12-05 — Installable Android APK + public download page + real QR
+  (no migration; gates: tsc clean, lint 0 errors / 139 warnings, unit tests
+  86/86, edited web scripts pass `node --check`, the QR decoded back to the
+  exact URL with `jsqr`).**
+  - **Build config:** `eas.json` has one `preview` profile — internal
+    distribution, `android.buildType: apk` — and carries the two
+    `EXPO_PUBLIC_SUPABASE_*` values. The anon key is already public in
+    `web/config.js`; the service-role key is not in the file (checked).
+    `.easignore` drops `ml/` (543 MB), `web/`, `docs/`, `tests/`,
+    `migrations/`, `supabase/` — the upload is 33.6 MB instead of
+    unusable. `app.json`: `android.package` `com.anonymous.bangkago` →
+    `com.bangkago.app`, `versionCode: 1`, and the `expo-notifications`
+    plugin (the Android 13 permission the app already requests at
+    runtime). Project linked to `@insik2/bangkago`.
+  - **`docs/index.html` is the download page.** GitHub Pages serves
+    `main` / `docs` at `https://incheckk.github.io/base-bangkago/`. One
+    self-contained file — inline boat mark, no CDN, no JS, `clamp()`
+    type, single 520 px column, 56 px tap target, the three install
+    steps and the Android-only note. Its button points at
+    `releases/latest/download/bangkago.apk` so the APK never enters git
+    history (GitHub blocks files >100 MB and the repo already carries a
+    32 MB PDF).
+  - **`docs/qr-download.png`** (800×800) encodes that page. It was
+    decoded back with `jsqr` rather than eyeballed — a wrong QR on a
+    slide is unrecoverable.
+  - **The landing page's Join Us QR is the real one now.** It encoded
+    `exp://<lan-host>:8081`, so a panellist scanning it got an Expo Go
+    dev-server error. `web/config.js` `EXPO_GO_URL` became `DOWNLOAD_URL`
+    and `FrontPage/script.js` encodes that instead.
+  - **FrontPage lost its CDN.** It still loaded Bootstrap CSS, Bootstrap
+    Icons CSS and the Bootstrap bundle from `cdn.jsdelivr.net` while the
+    vendored copies sat unused in `web/assets/vendor/`. Offline — i.e.
+    venue wifi — the landing page would have rendered unstyled.
+  - **Responsive audit:** all 35 real pages carry a viewport meta, and
+    the shared theme layer already has 992/768/576/375 tiers with an
+    off-canvas sidebar and a hamburger (`admin-theme.js`). Two real gaps
+    were fixed: the only two tables without `.table-responsive`
+    (`admin-dashboard/port-queues.html` and the coast guard copy), plus
+    the viewport on the `web/index.html` redirect stub.
+  - **Test repair:** `tests/unit/downpayment-resubmit.test.cjs` was
+    already red at HEAD — `downpayment.service.ts` had gained an import
+    of `base64ToBytes` from `./documents.service` and the test's stub map
+    did not know it. One stub line; 86/86.
+  - **Next:** Settings → Pages → *Deploy from a branch* → `main` /
+    `/docs`; publish release `v1.0.0` with the asset named exactly
+    `bangkago.apk`; scan `docs/qr-download.png` on a real Android phone
+    and install. Nothing in the app code or schema changed.
+
 - **2026-11-29 — Advance-booking payment policy, one source of truth
   (migration **103 PENDING — USER MUST RUN, after 101**; gates: tsc
   clean, lint 0 errors / 138 known warnings, unit tests 80/80 (+9

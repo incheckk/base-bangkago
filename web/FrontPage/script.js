@@ -385,25 +385,21 @@ function setFormSubmitting(form, isSubmitting) {
 
 
 /* ——————————————————————————————————————————————
-   6. JOIN US — Expo Go QR
+   6. JOIN US — download QR
 —————————————————————————————————————————————— */
-// Redrawn on every page load so it can never go stale: opened over the
-// LAN the exp:// URL is derived from this page's own host (tracks IP
-// changes automatically); otherwise it falls back to BANGKAGO_WEB.EXPO_GO_URL.
+// Encodes the public download page (docs/index.html on GitHub Pages), not
+// the old exp:// Expo Go link — scanning this gets the APK.
 (function () {
     var img = document.getElementById('joinQrImg');
     var urlOut = document.getElementById('joinQrUrl');
     if (!img) return;
 
-    var cfg = (window.BANGKAGO_WEB && window.BANGKAGO_WEB.EXPO_GO_URL) || '';
-    var host = window.location.hostname;
-    var onLan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /\.local$/.test(host);
-    var url = onLan ? 'exp://' + host + ':8081' : cfg;
+    var url = (window.BANGKAGO_WEB && window.BANGKAGO_WEB.DOWNLOAD_URL) || '';
 
     if (urlOut) urlOut.textContent = url;
 
-    if (typeof qrcode !== 'function' || !/^exp:\/\/\S+$/.test(url)) {
-        img.alt = 'QR not configured — set EXPO_GO_URL in web/config.js';
+    if (typeof qrcode !== 'function' || !url) {
+        img.alt = 'QR not configured — set DOWNLOAD_URL in web/config.js';
         return;
     }
 

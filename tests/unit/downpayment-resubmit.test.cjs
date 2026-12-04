@@ -51,6 +51,7 @@ function loadService({ existing = null, row = null } = {}) {
     require: (id) => {
       if (id === './supabase') return { supabase };
       if (id === './notification.service') return { createNotification: async () => {} };
+      if (id === './documents.service') return { base64ToBytes: () => new Uint8Array() };
       throw new Error(`Unexpected import: ${id}`);
     },
   });
